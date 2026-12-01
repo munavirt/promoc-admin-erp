@@ -17,7 +17,7 @@ export interface AssignResult {
  * POST /api/projects/{id}/members/ once per member, sequentially (the backend validates against
  * existing members, e.g. a single PROJECT_MANAGER). Every failure is captured — nothing is assumed to succeed.
  */
-export async function assignMembersSequentially(projectId: string | number, members: MemberToAssign[]): Promise<AssignResult> {
+export async function assignMembersSequentially(projectId: string, members: MemberToAssign[]): Promise<AssignResult> {
   const result: AssignResult = { added: [], failed: [] };
   for (const member of members) {
     try {

@@ -8,7 +8,6 @@ import { INITIAL_MOCK_USERS } from "./data/users";
 import {
   INITIAL_MOCK_ACTIVITIES,
   INITIAL_MOCK_FILES,
-  INITIAL_MOCK_MEETINGS,
   INITIAL_WORKSPACE_SETTINGS,
 } from "./data/workspace";
 import type { DemoSessionRecord, ErpMockDatabase, MockActivityRecord } from "./types";
@@ -83,7 +82,6 @@ export function createInitialErpDatabase(): ErpMockDatabase {
     projects: clone(INITIAL_MOCK_PROJECTS),
     tasks: clone(createInitialMockTasks()),
     notifications: clone(INITIAL_MOCK_NOTIFICATIONS),
-    meetings: clone(INITIAL_MOCK_MEETINGS),
     files: clone(INITIAL_MOCK_FILES),
     activities: clone(INITIAL_MOCK_ACTIVITIES),
     workspace: clone(INITIAL_WORKSPACE_SETTINGS),
@@ -106,6 +104,11 @@ export function getErpDatabase(): ErpMockDatabase {
     try {
       const parsed = JSON.parse(raw) as ErpMockDatabase;
       if (parsed && parsed.version === CURRENT_DB_VERSION && Array.isArray(parsed.projects)) {
+        // Meetings moved to the backend (/api/meetings/): drop the old browser-only copy.
+        if ("meetings" in parsed) {
+          delete (parsed as { meetings?: unknown }).meetings;
+          return saveErpDatabase(parsed);
+        }
         memoryDbCache = parsed;
         return parsed;
       }

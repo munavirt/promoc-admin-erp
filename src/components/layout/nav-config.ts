@@ -11,7 +11,6 @@ import {
   LayoutDashboard,
   ListChecks,
   PieChart,
-  Settings,
   UsersRound,
   Wallet,
 } from "lucide-react";
@@ -115,7 +114,6 @@ export const NAV_GROUPS: NavGroup[] = [
     label: "System",
     items: [
       { id: "notifications", label: "Notifications", to: "/notifications", icon: Bell },
-      { id: "settings", label: "Settings", to: "/settings", icon: Settings, keywords: ["agency", "gst", "profile"] },
     ],
   },
 ];

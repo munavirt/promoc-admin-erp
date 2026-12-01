@@ -16,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { keepPreviousData, useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
+  clientProfilePath,
   countClients,
   countClientsCreatedSince,
   deactivateClient,
@@ -223,23 +224,24 @@ export function ClientsPage() {
   const statsQuery = useQuery({
     queryKey: ["clients", "stats"],
     queryFn: async ({ signal }) => {
-      const [total, active, newThisMonth, projectsRunning] = await Promise.all([
+      const [total, active, inactive, newThisMonth, projectsRunning] = await Promise.all([
         countClients({}, signal),
         countClients({ status: "ACTIVE" }, signal),
+        countClients({ status: "INACTIVE" }, signal),
         countClientsCreatedSince(startOfMonth(), signal),
         countProjects({ status: "IN_PROGRESS" }, signal),
       ]);
-      return { total, active, newThisMonth, projectsRunning };
+      return { total, active, inactive, newThisMonth, projectsRunning };
     },
   });
   const stats = statsQuery.data;
 
-  // DELETE /api/clients/{id}/ is a soft delete: status → INACTIVE, hidden from every API response.
+  // DELETE /api/clients/{code}/ is a soft delete: status → INACTIVE (listed under the Inactive filter).
   const deactivateMutation = useMutation({
-    mutationFn: (c: ClientBackend) => deactivateClient(c.id),
-    onSuccess: (res, c) => {
+    mutationFn: (c: ClientBackend) => deactivateClient(c.client_code),
+    onSuccess: (res) => {
       queryClient.invalidateQueries({ queryKey: ["clients"] });
-      queryClient.removeQueries({ queryKey: ["client", String(c.id)] });
+      queryClient.invalidateQueries({ queryKey: ["client"] });
       queryClient.invalidateQueries({ queryKey: ["projects"] });
       toast.success(res?.message || "Client deactivated successfully.");
       setClientToDelete(null);
@@ -280,9 +282,10 @@ export function ClientsPage() {
           <div className="flex items-center gap-3 py-1">
             <CompanyAvatar name={c.company_name} size="sm" />
             <div>
-              <Link to={`/clients/${c.id}`} className="text-[13px] font-semibold text-foreground hover:text-primary transition-colors">
+              <Link to={clientProfilePath(c.client_code)} className="text-[13px] font-semibold text-foreground hover:text-primary transition-colors">
                 {c.company_name}
               </Link>
+              <p className="font-mono text-[11px] text-muted-foreground">{c.client_code}</p>
             </div>
           </div>
         );
@@ -365,10 +368,10 @@ export function ClientsPage() {
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-48">
-              <DropdownMenuItem onClick={() => navigate(`/clients/${c.id}`)} className="gap-2 cursor-pointer text-[13px]">
+              <DropdownMenuItem onClick={() => navigate(clientProfilePath(c.client_code))} className="gap-2 cursor-pointer text-[13px]">
                 <Eye className="h-3.5 w-3.5 text-muted-foreground" /> View Client
               </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => navigate(`/clients/${c.id}/edit`)} className="gap-2 cursor-pointer text-[13px]">
+              <DropdownMenuItem onClick={() => navigate(`${clientProfilePath(c.client_code)}/edit`)} className="gap-2 cursor-pointer text-[13px]">
                 <Pencil className="h-3.5 w-3.5 text-muted-foreground" /> Edit Client
               </DropdownMenuItem>
               <DropdownMenuSeparator />
@@ -411,10 +414,9 @@ export function ClientsPage() {
       {/* Stats — "—" means not available, never a fabricated number */}
       <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-4 mb-8">
         <StatCard icon={<Building2 className="h-5 w-5 text-blue-600" />} label="Total Clients" value={stats?.total ?? null} loading={statsQuery.isLoading} iconBg="bg-blue-100"
-          sub="Excludes inactive" title="The API hides inactive clients, so this counts visible (active) clients." />
+          sub="Excludes inactive" title="Inactive clients are listed under the Inactive filter." />
         <StatCard icon={<BadgeCheck className="h-5 w-5 text-emerald-600" />} label="Active Clients" value={stats?.active ?? null} loading={statsQuery.isLoading} iconBg="bg-emerald-100" />
-        <StatCard icon={<CircleOff className="h-5 w-5 text-slate-500" />} label="Inactive Clients" value={null} iconBg="bg-slate-100"
-          sub="Not available" title="The clients API excludes inactive clients from every response, so they cannot be counted." />
+        <StatCard icon={<CircleOff className="h-5 w-5 text-slate-500" />} label="Inactive Clients" value={stats?.inactive ?? null} loading={statsQuery.isLoading} iconBg="bg-slate-100" />
         <StatCard icon={<UserPlus className="h-5 w-5 text-purple-600" />} label="New This Month" value={stats?.newThisMonth ?? null} loading={statsQuery.isLoading} iconBg="bg-purple-100" />
         <StatCard icon={<FolderKanban className="h-5 w-5 text-orange-600" />} label="Projects Running" value={stats?.projectsRunning ?? null} loading={statsQuery.isLoading} iconBg="bg-orange-100"
           sub="In progress" />
@@ -536,9 +538,7 @@ export function ClientsPage() {
                   <tr>
                     <td colSpan={columns.length} className="h-32 text-center">
                       <p className="text-sm text-muted-foreground">
-                        {statusFilter === "INACTIVE"
-                          ? "Inactive clients are hidden by the backend API and cannot be listed."
-                          : "No clients match your search."}
+                        {statusFilter === "INACTIVE" ? "No inactive clients." : "No clients match your search."}
                       </p>
                     </td>
                   </tr>
@@ -567,8 +567,8 @@ export function ClientsPage() {
         title={`Deactivate ${clientToDelete?.company_name ?? "client"}?`}
         description={
           <>
-            <p>The client is not permanently deleted. Its status is set to <strong>Inactive</strong>, and the API then hides it everywhere: the client list, its detail page and the project client picker.</p>
-            <p>Existing projects for this client are kept, but they can no longer be reassigned to it. This app cannot reactivate the client afterwards.</p>
+            <p>The client is not permanently deleted. Its status is set to <strong>Inactive</strong>: it leaves the default client list and the project and meeting client pickers.</p>
+            <p>Existing projects and meetings are kept. You can reactivate the client from its profile at any time.</p>
           </>
         }
         confirmLabel="Deactivate"

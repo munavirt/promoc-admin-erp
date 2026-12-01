@@ -25,16 +25,6 @@ export interface StoredProjectRecord extends Omit<ProjectBackend, "client" | "me
   members: StoredProjectMember[];
 }
 
-export interface MockMeetingRecord {
-  id: string;
-  title: string;
-  date: string;
-  time: string;
-  attendees: number;
-  type: "Internal" | "Client" | "Review";
-  projectId?: string | number;
-}
-
 export interface MockFileRecord {
   id: string;
   name: string;
@@ -76,7 +66,6 @@ export interface ErpMockDatabase {
   projects: StoredProjectRecord[];
   tasks: TaskBackend[];
   notifications: NotificationBackend[];
-  meetings: MockMeetingRecord[];
   files: MockFileRecord[];
   activities: MockActivityRecord[];
   workspace: MockWorkspaceSettings;

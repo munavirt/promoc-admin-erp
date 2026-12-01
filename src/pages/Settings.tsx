@@ -284,7 +284,7 @@ function DemoDataSection() {
   return (
     <div className="space-y-4">
       <p className="text-[13px] leading-relaxed text-muted-foreground">
-        Users and Meetings still run on a demo dataset stored in your browser. Resetting restores that demo data only. Employees, clients, projects, tasks, notifications and finance live on the server and are not affected.
+        Users still run on a demo dataset stored in your browser. Resetting restores that demo data only. Employees, clients, projects, tasks, meetings, notifications and finance live on the server and are not affected.
       </p>
       {confirm ? (
         <div className="flex flex-wrap items-center gap-2 rounded-[16px] bg-negative-soft p-3">

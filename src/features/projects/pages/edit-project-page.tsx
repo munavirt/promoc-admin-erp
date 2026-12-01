@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { useNavigate, Link, useParams } from "react-router-dom";
+import { useNavigate, Link, Navigate, useParams } from "react-router-dom";
 import { AlertTriangle, ArrowLeft, RefreshCcw } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { extractApiErrorMessage } from "@/infrastructure/apiClient";
 import {
-  projectClientId, projectClientName,
+  canonicalProjectPath, projectClientId, projectClientName, projectProfilePath,
   type ProjectBackend, type ProjectMemberBackend, type UpdateProjectPayload,
 } from "@/api/projects.api";
 import { invalidateProjectData, useProject, useProjectMembers, useRemoveMember, useUpdateProject } from "../hooks/use-projects";
@@ -37,7 +37,9 @@ export function EditProjectPage() {
   const queryClient = useQueryClient();
 
   const { data: project, isLoading, isError, error, refetch, isFetching } = useProject(projectId);
-  const { data: existingMembers = [], isLoading: loadingMembers } = useProjectMembers(projectId);
+  // Writes and sub-resources need the public ID; the route may still carry an old numeric id.
+  const code = project?.project_code;
+  const { data: existingMembers = [], isLoading: loadingMembers } = useProjectMembers(code);
   const updateMutation = useUpdateProject();
   const removeMutation = useRemoveMember();
 
@@ -68,7 +70,7 @@ export function EditProjectPage() {
       let saved: ProjectBackend | null = null;
       if (Object.keys(payload).length > 0) {
         try {
-          saved = await updateMutation.mutateAsync({ id: project.id, data: payload });
+          saved = await updateMutation.mutateAsync({ id: project.project_code, data: payload });
         } catch (err) {
           applyProjectFieldErrors(err, setError);
           return;
@@ -79,10 +81,10 @@ export function EditProjectPage() {
       if (values.newMembers.length > 0) {
         const labels = getEmployeeLabelMap(queryClient);
         const { failed } = await assignMembersSequentially(
-          project.id,
+          project.project_code,
           values.newMembers.map((m) => ({ ...m, label: labels.get(m.employee) })),
         );
-        invalidateProjectData(queryClient, project.id);
+        invalidateProjectData(queryClient, project.project_code);
         if (failed.length) {
           // Keep only the rows that failed so they can be fixed and retried; other fields show the saved values.
           if (saved) setSnapshot(saved);
@@ -101,11 +103,14 @@ export function EditProjectPage() {
         toast.success("Project updated successfully.");
       }
       setRetryMembers(null);
-      navigate(`/projects/${project.id}`);
+      navigate(projectProfilePath(project.project_code));
     } finally {
       setSaving(false);
     }
   };
+
+  const canonical = canonicalProjectPath(projectId, code);
+  if (canonical) return <Navigate to={`${canonical}/edit`} replace />;
 
   if (isLoading || (project && !defaults)) {
     return (
@@ -128,7 +133,7 @@ export function EditProjectPage() {
           <AlertTriangle className="h-10 w-10 text-muted-foreground/40" />
           <h2 className="text-[18px] font-semibold text-foreground">{notFound ? "Project not found" : status === 403 ? "Access denied" : "Unable to load project"}</h2>
           <p className="max-w-sm text-[13px] text-muted-foreground">
-            {notFound ? "It may not exist, or it was archived (the API hides archived projects)." : extractApiErrorMessage(error, "Please try again.").message}
+            {notFound ? `No project has the ID ${projectId}.` : extractApiErrorMessage(error, "Please try again.").message}
           </p>
           {!notFound && status !== 403 && (
             <Button variant="outline" size="sm" className="h-8 text-xs" onClick={() => void refetch()} disabled={isFetching}>
@@ -143,7 +148,7 @@ export function EditProjectPage() {
 
   return (
     <AppLayout>
-      <Link to={`/projects/${project.id}`} className="inline-flex items-center gap-1.5 text-[13px] font-medium text-muted-foreground hover:text-foreground transition-colors mb-6">
+      <Link to={projectProfilePath(project.project_code)} className="inline-flex items-center gap-1.5 text-[13px] font-medium text-muted-foreground hover:text-foreground transition-colors mb-6">
         <ArrowLeft className="h-4 w-4" /> Back to Project
       </Link>
 
@@ -163,7 +168,7 @@ export function EditProjectPage() {
         submitLabel="Save Changes"
         pendingLabel="Saving..."
         isPending={saving}
-        onCancel={() => navigate(`/projects/${project.id}`)}
+        onCancel={() => navigate(projectProfilePath(project.project_code))}
         onSubmit={handleSubmit}
       />
 
@@ -177,7 +182,7 @@ export function EditProjectPage() {
         onConfirm={() =>
           memberToRemove &&
           removeMutation.mutate(
-            { projectId: project.id, memberId: memberToRemove.id },
+            { projectId: project.project_code, memberId: memberToRemove.id },
             { onSettled: () => setMemberToRemove(null) },
           )
         }

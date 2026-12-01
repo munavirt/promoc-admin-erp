@@ -5,20 +5,28 @@ import { CheckCircle2, Clock, Calendar, Video, Bell, ArrowRight, Play, AlertCirc
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { getMeTasks } from "@/api/me.api";
+import { formatMeetingTime, listMeetings, localTodayISO, parseLocalDate, safeMeetingLink } from "@/api/meetings.api";
 import { format } from "date-fns";
 import { cn } from "@/lib/utils";
+import { employeeTaskPath } from "@/api/tasks.api";
 
 export function EmployeeDashboardPage() {
-  const { currentUser, meetings, activities } = useStore();
+  const { currentUser, activities } = useStore();
 
   const { data: realTasks = [], isLoading: isLoadingTasks } = useQuery({
     queryKey: ["me-tasks"],
     queryFn: ({ signal }) => getMeTasks(signal),
   });
 
+  // GET /api/meetings/ — for an employee the backend returns only meetings they attend.
+  const meetingsQuery = useQuery({
+    queryKey: ["meetings", "mine", "upcoming"],
+    queryFn: ({ signal }) => listMeetings({ when: "upcoming", today: localTodayISO(), ordering: "date,start_time" }, signal),
+  });
+
   // Filter assigned entities
   const myTasks = realTasks;
-  const myMeetings = meetings;
+  const myMeetings = (meetingsQuery.data?.results ?? []).slice(0, 3);
   const myActivities = activities.filter((a) => a.userInitials === currentUser?.initials).slice(0, 5);
 
   // Find an "in progress" task for Section 1
@@ -71,7 +79,7 @@ export function EmployeeDashboardPage() {
             </div>
 
             <div className="relative z-10 w-full md:w-auto">
-              <Link to={`/tasks/${activeTask.id}`}>
+              <Link to={employeeTaskPath(activeTask)}>
                 <Button size="lg" className="w-full md:w-auto rounded-[10px] gap-2 shadow-md shadow-primary/20">
                   <Play className="w-4 h-4" /> Continue Working
                 </Button>
@@ -115,7 +123,7 @@ export function EmployeeDashboardPage() {
                       <span className="text-muted-foreground">{task.due_date ? format(new Date(task.due_date), "MMM d, yyyy") : "No date"}</span>
                     </div>
                   </div>
-                  <Link to={`/tasks/${task.id}`}>
+                  <Link to={employeeTaskPath(task)}>
                      <Button variant="secondary" size="sm" className="h-8 rounded-[8px] opacity-0 group-hover:opacity-100 transition-opacity">
                        Open Task
                      </Button>
@@ -163,21 +171,38 @@ export function EmployeeDashboardPage() {
               </Link>
             </div>
             <Card className="rounded-[12px] shadow-sm divide-y divide-border">
-              {myMeetings.map((meeting) => (
-                <div key={meeting.id} className="p-4 flex flex-col gap-3">
-                  <div className="flex justify-between items-start">
-                    <div>
-                      <h4 className="font-medium text-[14px]">{meeting.title}</h4>
-                      <p className="text-[12px] text-muted-foreground mt-0.5 flex items-center gap-1.5">
-                         <Clock className="w-3 h-3" /> {meeting.time}
-                      </p>
+              {meetingsQuery.isLoading && (
+                <p className="p-4 text-[13px] text-muted-foreground">Loading meetings…</p>
+              )}
+              {meetingsQuery.isError && (
+                <p className="p-4 text-[13px] text-muted-foreground">Meetings could not be loaded.</p>
+              )}
+              {meetingsQuery.isSuccess && myMeetings.length === 0 && (
+                <p className="p-4 text-[13px] text-muted-foreground">No upcoming meetings.</p>
+              )}
+              {myMeetings.map((meeting) => {
+                const link = safeMeetingLink(meeting.meeting_link);
+                return (
+                  <div key={meeting.id} className="p-4 flex flex-col gap-3">
+                    <div className="flex justify-between items-start">
+                      <div>
+                        <h4 className="font-medium text-[14px]">{meeting.title}</h4>
+                        <p className="text-[12px] text-muted-foreground mt-0.5 flex items-center gap-1.5">
+                          <Clock className="w-3 h-3" />
+                          {format(parseLocalDate(meeting.date), "EEE, d MMM")} · {formatMeetingTime(meeting.start_time)} – {formatMeetingTime(meeting.end_time)}
+                        </p>
+                      </div>
                     </div>
+                    {link && (
+                      <Button asChild className="w-full h-8 text-[13px] rounded-[8px] gap-2" variant="secondary">
+                        <a href={link} target="_blank" rel="noopener noreferrer">
+                          <Video className="w-3.5 h-3.5" /> Join Meeting
+                        </a>
+                      </Button>
+                    )}
                   </div>
-                  <Button className="w-full h-8 text-[13px] rounded-[8px] gap-2" variant="secondary">
-                    <Video className="w-3.5 h-3.5" /> Join Meeting
-                  </Button>
-                </div>
-              ))}
+                );
+              })}
             </Card>
           </section>
 

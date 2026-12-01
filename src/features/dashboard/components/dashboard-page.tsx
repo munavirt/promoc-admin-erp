@@ -17,7 +17,12 @@ import { useFinancePermissions } from "@/modules/finance/hooks/use-finance";
 import { extractApiErrorMessage } from "@/infrastructure/apiClient";
 import { useOverviewSummary, useOverviewTrends } from "@/modules/finance/hooks/use-finance-workspace";
 import { CashFlowChart, CashFlowLegend } from "@/modules/finance/components/cash-flow-chart";
-import type { OverviewQuery } from "@/modules/finance/types/api-contracts";
+import {
+  OVERVIEW_PERIOD_CAPTION,
+  OVERVIEW_PERIOD_OPTIONS,
+  overviewPeriodQuery,
+  type OverviewPeriodKey,
+} from "@/modules/finance/utils/overview-period";
 import { formatDecimalINR, toAmount } from "@/modules/finance/utils/contract-format";
 import { formatINR } from "@/modules/finance/utils/money";
 import { useStore } from "@/store";
@@ -34,26 +39,14 @@ import {
   type ActivityEvent,
   type DeadlineEvent,
 } from "./dashboard-panels";
+import { projectPath } from "@/api/projects.api";
+import { taskPath } from "@/api/tasks.api";
 
-/* ─── Finance period presets (mapped onto /api/finance/overview/ period codes) ── */
+/* ─── Finance period presets: shared with the Finance Overview (backend period codes) ── */
 
-type PeriodKey = "7d" | "30d" | "3m" | "6m" | "fy";
-
-function periodQuery(key: PeriodKey): OverviewQuery {
-  if (key !== "fy") return { period: key };
-  const today = todayISO();
-  const [y, m] = today.split("-").map(Number);
-  const fyStart = m >= 4 ? y : y - 1;
-  return { period: "custom", start_date: `${fyStart}-04-01`, end_date: today, grouping: "month" };
-}
-
-const PERIOD_CAPTION: Record<PeriodKey, string> = {
-  "7d": "Last 7 days",
-  "30d": "Last 30 days",
-  "3m": "Last 3 months",
-  "6m": "Last 6 months",
-  fy: "This financial year",
-};
+type PeriodKey = OverviewPeriodKey;
+const periodQuery = overviewPeriodQuery;
+const PERIOD_CAPTION = OVERVIEW_PERIOD_CAPTION;
 
 function FinancialSnapshot() {
   const [periodKey, setPeriodKey] = useState<PeriodKey>("30d");
@@ -95,13 +88,7 @@ function FinancialSnapshot() {
             aria-label="Reporting period"
             value={periodKey}
             onChange={setPeriodKey}
-            options={[
-              { value: "7d", label: "7D" },
-              { value: "30d", label: "30D" },
-              { value: "3m", label: "3M" },
-              { value: "6m", label: "6M" },
-              { value: "fy", label: "FY" },
-            ]}
+            options={[...OVERVIEW_PERIOD_OPTIONS]}
           />
         }
       />
@@ -215,7 +202,7 @@ export function DashboardPage() {
     const list: DeadlineEvent[] = [
       ...openTasks
         .filter((t) => t.due_date)
-        .map((t) => ({ id: `t-${t.id}`, date: t.due_date, title: t.title, meta: t.assigned_to_name || t.project_name || "Unassigned", kind: "task" as const, to: `/tasks/${t.id}` })),
+        .map((t) => ({ id: `t-${t.id}`, date: t.due_date, title: t.title, meta: t.assigned_to_name || t.project_name || "Unassigned", kind: "task" as const, to: taskPath(t) ?? "/tasks" })),
       ...activeProjects
         .filter((p) => p.deadline)
         .map((p) => ({
@@ -224,7 +211,7 @@ export function DashboardPage() {
           title: p.project_name,
           meta: p.client_name || (typeof p.client === "object" && p.client ? p.client.name : clientNames.get(String(p.client))) || "Client",
           kind: "project" as const,
-          to: `/projects/${p.id}`,
+          to: projectPath(p) ?? "/projects",
         })),
     ];
     // Invoice due dates are omitted until Invoices are integrated (no demo data).

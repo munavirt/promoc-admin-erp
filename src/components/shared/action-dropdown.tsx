@@ -15,14 +15,20 @@ interface ActionDropdownProps {
   /** Label for the destructive action (default "Delete"), e.g. "Terminate" for soft deletes. */
   deleteLabel?: string;
   deleteIcon?: React.ReactNode;
+  /** Label for the edit action (default "Edit"). */
+  editLabel?: string;
+  /** Accessible name of the menu trigger (default "Open menu"). */
+  menuLabel?: string;
 }
 
-export function ActionDropdown({ onView, onEdit, onDelete, deleteLabel = "Delete", deleteIcon }: ActionDropdownProps) {
+export function ActionDropdown({
+  onView, onEdit, onDelete, deleteLabel = "Delete", deleteIcon, editLabel = "Edit", menuLabel = "Open menu",
+}: ActionDropdownProps) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button variant="ghost" className="h-8 w-8 p-0">
-          <span className="sr-only">Open menu</span>
+          <span className="sr-only">{menuLabel}</span>
           <MoreVertical className="h-4 w-4" />
         </Button>
       </DropdownMenuTrigger>
@@ -36,7 +42,7 @@ export function ActionDropdown({ onView, onEdit, onDelete, deleteLabel = "Delete
         {onEdit && (
           <DropdownMenuItem onClick={onEdit} className="cursor-pointer">
             <Pencil className="mr-2 h-4 w-4 text-muted-foreground" />
-            Edit
+            {editLabel}
           </DropdownMenuItem>
         )}
         {(onView || onEdit) && onDelete && <DropdownMenuSeparator />}

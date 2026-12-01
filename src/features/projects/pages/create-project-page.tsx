@@ -1,9 +1,10 @@
 import { useMemo } from "react";
-import { useNavigate, Link } from "react-router-dom";
+import { useNavigate, Link, useSearchParams } from "react-router-dom";
 import { ArrowLeft } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { AppLayout } from "@/components/layout/app-layout";
+import { projectProfilePath } from "@/api/projects.api";
 import { useCreateProject, invalidateProjectData } from "../hooks/use-projects";
 import { ProjectForm, EMPTY_PROJECT_FORM, applyProjectFieldErrors, toProjectPayload, type ProjectFormValues } from "../components/project-form";
 import { assignMembersSequentially, describeFailures } from "../lib/assign-members";
@@ -13,7 +14,10 @@ export function CreateProjectPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const createMutation = useCreateProject();
-  const defaults = useMemo(() => ({ ...EMPTY_PROJECT_FORM, newMembers: [] }), []);
+  // ?client=<pk> (from a Client profile) preselects that client.
+  const [searchParams] = useSearchParams();
+  const presetClient = /^\d+$/.test(searchParams.get("client") || "") ? searchParams.get("client")! : "";
+  const defaults = useMemo(() => ({ ...EMPTY_PROJECT_FORM, client: presetClient, newMembers: [] }), [presetClient]);
 
   const handleSubmit: React.ComponentProps<typeof ProjectForm>["onSubmit"] = async (values: ProjectFormValues, { setError }) => {
     // 1. POST /api/projects/ (members are not accepted here — ProjectSerializer.members is read-only)
@@ -25,28 +29,29 @@ export function CreateProjectPage() {
       return;
     }
 
-    // 2. POST /api/projects/{id}/members/ for each member, using the real new project id.
+    // 2. POST /api/projects/{code}/members/ for each member, using the new project's public ID.
+    const code = project.project_code ?? String(project.id);
     if (values.newMembers.length > 0) {
       const labels = getEmployeeLabelMap(queryClient);
       const { added, failed } = await assignMembersSequentially(
-        project.id,
+        code,
         values.newMembers.map((m) => ({ ...m, label: labels.get(m.employee) })),
       );
-      invalidateProjectData(queryClient, project.id);
+      invalidateProjectData(queryClient, code);
       if (failed.length) {
         toast.warning(
           `Project created, but ${failed.length} of ${values.newMembers.length} team member${values.newMembers.length === 1 ? "" : "s"} could not be added. ${describeFailures(failed)}`,
           { duration: 12000 },
         );
         // Land on the edit page so the missing members can be added.
-        navigate(`/projects/${project.id}/edit`);
+        navigate(`${projectProfilePath(code)}/edit`);
         return;
       }
       toast.success(`Project created with ${added.length} team member${added.length === 1 ? "" : "s"}.`);
     } else {
       toast.success("Project created successfully.");
     }
-    navigate(`/projects/${project.id}`);
+    navigate(projectProfilePath(code));
   };
 
   return (

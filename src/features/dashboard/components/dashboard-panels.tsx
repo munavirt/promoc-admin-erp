@@ -17,8 +17,8 @@ import {
   Wallet,
   type LucideIcon,
 } from "lucide-react";
-import type { ProjectBackend } from "@/api/projects.api";
-import type { TaskBackend } from "@/api/tasks.api";
+import { projectPath, type ProjectBackend } from "@/api/projects.api";
+import { taskPath, type TaskBackend } from "@/api/tasks.api";
 import { cn } from "@/lib/utils";
 import { Meter, ProgressRing } from "@/components/shared/meter";
 import { SegmentedControl } from "@/components/shared/segmented-control";
@@ -213,7 +213,7 @@ export function AttentionStack({ loading, tasks }: { loading: boolean; tasks: Ta
           <EmptyState compact title="You're all clear" description="Nothing is overdue or due in the next three days." />
         ) : (
           <>
-            <Link to={`/tasks/${lead.id}`} className="surface surface-hover block rounded-[18px] p-4 ring-1 ring-[#e7ecf4]">
+            <Link to={taskPath(lead) ?? "/tasks"} className="surface surface-hover block rounded-[18px] p-4 ring-1 ring-[#e7ecf4]">
               <div className="flex items-center justify-between gap-2">
                 <span className="truncate text-[11.5px] font-bold text-primary">{lead.project_name || "No project"}</span>
                 <PriorityPill priority={lead.priority} />
@@ -230,7 +230,7 @@ export function AttentionStack({ loading, tasks }: { loading: boolean; tasks: Ta
               </div>
             </Link>
             {rest.slice(0, 2).map((t) => (
-              <Link key={String(t.id)} to={`/tasks/${t.id}`} className="flex items-center gap-3 rounded-[14px] bg-[#f5f8fd] px-3.5 py-2.5 transition-colors hover:bg-[#edf3ff]">
+              <Link key={String(t.id)} to={taskPath(t) ?? "/tasks"} className="flex items-center gap-3 rounded-[14px] bg-[#f5f8fd] px-3.5 py-2.5 transition-colors hover:bg-[#edf3ff]">
                 <span className={cn("h-2 w-2 shrink-0 rounded-full", isTaskOverdue(t) ? "bg-negative" : "bg-[#a8c8ff]")} />
                 <span className="min-w-0 flex-1 truncate text-[13px] font-semibold text-foreground">{t.title}</span>
                 <span className={cn("shrink-0 text-[11.5px] font-semibold", isTaskOverdue(t) ? "text-negative" : "text-muted-foreground")}>{dueLabel(t.due_date)}</span>
@@ -417,7 +417,7 @@ export function ProjectRings({ projects, clientNames }: { projects: ProjectBacke
   return (
     <div className="grid grid-cols-2 gap-3">
       {picks.map((p, i) => (
-        <Link key={String(p.id)} to={`/projects/${p.id}`} className="surface surface-hover flex flex-col gap-3 p-4">
+        <Link key={String(p.id)} to={projectPath(p) ?? "/projects"} className="surface surface-hover flex flex-col gap-3 p-4">
           <ProgressRing value={Number(p.progress) || 0} size={54} stroke={5} color={RING_COLORS[i]}>
             <span className="figure text-[12px] font-extrabold">{Math.round(Number(p.progress) || 0)}%</span>
           </ProgressRing>
@@ -532,7 +532,7 @@ export function TaskWorkspace({ loading, tasks }: { loading: boolean; tasks: Tas
             return (
               <li key={String(t.id)}>
                 <Link
-                  to={`/tasks/${t.id}`}
+                  to={taskPath(t) ?? "/tasks"}
                   className="group grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 rounded-[16px] px-3 py-3 transition-[background-color,box-shadow] hover:bg-card hover:shadow-md sm:grid-cols-[minmax(0,1fr)_72px_150px_32px]"
                 >
                   <div className="min-w-0">
@@ -625,7 +625,7 @@ export function ProjectsInMotion({ loading, projects, clientNames }: { loading: 
             return (
               <li key={String(p.id)}>
                 <Link
-                  to={`/projects/${p.id}`}
+                  to={projectPath(p) ?? "/projects"}
                   className="group grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3.5 gap-y-2 rounded-[16px] px-3 py-3 transition-[background-color,box-shadow] hover:bg-card hover:shadow-md md:grid-cols-[auto_minmax(0,1fr)_160px_84px_92px]"
                 >
                   <IconTile icon={FolderKanban} tone={PROJECT_TONES[i % PROJECT_TONES.length]} />

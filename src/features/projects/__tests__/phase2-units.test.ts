@@ -104,39 +104,60 @@ describe("Clients service", () => {
 });
 
 describe("Projects service", () => {
-  it("getClientProjects keeps only exact client-id matches from the client-name search", async () => {
+  it("getClientProjects uses the backend ?client= filter", async () => {
     const calls = fakeServer(() => ({
       status: 200,
-      data: page([
-        { id: 1, project_name: "A", client: 3, client_name: "Acme" },
-        { id: 2, project_name: "B", client: 4, client_name: "Acme Labs" },
-      ]),
+      data: page([{ id: 1, project_name: "A", client: 3, client_name: "Acme", client_code: "CL-2026-0003" }]),
     }));
-    const res = await projectsApi.getClientProjects({ id: 3, company_name: "Acme" });
+    const res = await projectsApi.getClientProjects({ id: 3 });
     assert.deepEqual(res.map((p) => p.id), [1]);
-    assert.equal(calls[0].params?.search, "Acme");
+    assert.equal(calls[0].params?.client, 3);
+    assert.equal(calls[0].params?.search, undefined);
+    assert.equal(projectsApi.projectClientCode(res[0]), "CL-2026-0003");
+    assert.equal(projectsApi.projectClientCode({ client: 3 }), "3");
   });
 
   it("update sends only writable fields and maps an empty budget to null", async () => {
     const calls = fakeServer(() => ({ status: 200, data: { id: 1 } }));
-    await projectsApi.updateProject(1, { budget: "" as unknown as null, progress: 40, members: [], created_by: "x" } as never);
+    await projectsApi.updateProject("PR-2026-0001", { budget: "" as unknown as null, progress: 40, members: [], created_by: "x" } as never);
     assert.equal(calls[0].method, "PATCH");
+    assert.equal(calls[0].url, "/projects/PR-2026-0001/");
     assert.deepEqual(calls[0].body, { budget: null, progress: 40 });
   });
 
-  it("archive is DELETE /projects/{id}/; member routes match the backend", async () => {
+  it("archive, restore, activity and member routes use the public project ID", async () => {
     const calls = fakeServer(() => ({ status: 200, data: { message: "ok" } }));
-    await projectsApi.archiveProject(8);
-    await projectsApi.removeMember(8, 12);
-    assert.deepEqual(calls.map((c) => `${c.method} ${c.url}`), ["DELETE /projects/8/", "DELETE /projects/8/members/12/"]);
+    await projectsApi.archiveProject("PR-2026-0008");
+    await projectsApi.restoreProject("PR-2026-0008");
+    await projectsApi.removeMember("PR-2026-0008", 12);
+    await projectsApi.listProjectActivity("PR-2026-0008", 2);
+    assert.deepEqual(calls.map((c) => `${c.method} ${c.url}`), [
+      "DELETE /projects/PR-2026-0008/",
+      "POST /projects/PR-2026-0008/restore/",
+      "DELETE /projects/PR-2026-0008/members/12/",
+      "GET /projects/PR-2026-0008/activity/",
+    ]);
+    assert.equal(calls[3].params?.page, 2);
   });
 
-  it("work items are fetched with ?project=", async () => {
-    const calls = fakeServer(() => ({ status: 200, data: page([{ id: 1, project: 8, title: "T", status: "TODO", priority: "LOW" }]) }));
-    const items = await projectsApi.getProjectWorkItems(8);
+  it("work items are filtered by the backend with ?project__project_code=", async () => {
+    const calls = fakeServer(() => ({ status: 200, data: page([{ id: 1, project: 8, project_code: "PR-2026-0008", title: "T", status: "TODO", priority: "LOW" }]) }));
+    const items = await projectsApi.getProjectWorkItems("PR-2026-0008");
     assert.equal(items.length, 1);
     assert.equal(calls[0].url, "/work-items/");
-    assert.equal(calls[0].params?.project, 8);
+    assert.equal(calls[0].params?.project__project_code, "PR-2026-0008");
+    assert.equal(calls[0].params?.project, undefined);
+  });
+
+  it("project links use the public ID and fall back to the pk (which redirects)", () => {
+    assert.equal(projectsApi.projectProfilePath("PR-2026-0001"), "/projects/PR-2026-0001");
+    assert.equal(projectsApi.projectPath({ id: 4, project_code: "PR-2026-0004" }), "/projects/PR-2026-0004");
+    assert.equal(projectsApi.projectPath({ id: 4 }), "/projects/4");
+    assert.equal(projectsApi.projectPathFromRef(4, "PR-2026-0004"), "/projects/PR-2026-0004");
+    assert.equal(projectsApi.projectPathFromRef(null, null), null);
+    assert.equal(projectsApi.canonicalProjectPath("4", "PR-2026-0004"), "/projects/PR-2026-0004");
+    assert.equal(projectsApi.canonicalProjectPath("PR-2026-0004", "PR-2026-0004"), null);
+    assert.equal(projectsApi.canonicalProjectPath("4", undefined), null);
   });
 
   it("assignMembersSequentially posts each member and reports failures without stopping", async () => {
@@ -145,7 +166,7 @@ describe("Projects service", () => {
       if (body.employee === 2) return { status: 400, data: { non_field_errors: ["Project already has a project manager."] } };
       return { status: 201, data: { id: 100 + body.employee, employee: body.employee, role_in_project: "QA" } };
     });
-    const res = await assignMembersSequentially(5, [
+    const res = await assignMembersSequentially("PR-2026-0005", [
       { employee: "1", role_in_project: "QA", label: "Asha" },
       { employee: "2", role_in_project: "PROJECT_MANAGER", label: "Ben" },
       { employee: "3", role_in_project: "QA", label: "Chen" },

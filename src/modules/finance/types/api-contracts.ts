@@ -59,7 +59,8 @@ export type AgencySettingsPatch = Partial<Omit<AgencySettingsDTO, "id" | "create
 
 /* ─── Overview trends — /api/finance/overview/trends/ ──────────────────── */
 
-export type OverviewPeriod = "7d" | "30d" | "3m" | "6m" | "1y" | "this_month" | "this_year" | "custom";
+/** 3m/6m = current calendar month plus the 2/5 before it; fy = Indian financial year to date (1 April → today). */
+export type OverviewPeriod = "7d" | "30d" | "3m" | "6m" | "1y" | "this_month" | "this_year" | "fy" | "custom";
 
 export interface OverviewQuery {
   period: OverviewPeriod;

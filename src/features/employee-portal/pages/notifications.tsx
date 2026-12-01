@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import { notificationTarget, type NotificationBackend } from "@/api/notifications.api";
+import { MEETING_TYPES_FILTER, notificationTarget, type NotificationBackend } from "@/api/notifications.api";
 import { Button } from "@/components/ui/button";
-import { AlertCircle, Bell, Check, FolderKanban, CheckSquare, Info, Loader2 } from "lucide-react";
+import { AlertCircle, Bell, CalendarDays, Check, FolderKanban, CheckSquare, Info, Loader2 } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 import { cn } from "@/lib/utils";
 import { Link } from "react-router-dom";
@@ -11,13 +11,14 @@ import {
   useMarkAllNotificationsRead, useMarkNotificationRead, useNotificationCount, useNotificationsPage,
 } from "@/features/notifications/hooks/use-notifications";
 
-type Filter = "ALL" | "UNREAD" | "TASK" | "PROJECT";
+type Filter = "ALL" | "UNREAD" | "TASK" | "PROJECT" | "MEETING";
 /** Filters map to server-side query params (exact notification_type values from the backend). */
-const FILTER_PARAMS: Record<Filter, { is_read?: boolean; notification_type?: string }> = {
+const FILTER_PARAMS: Record<Filter, { is_read?: boolean; notification_type?: string; notification_type__in?: string }> = {
   ALL: {},
   UNREAD: { is_read: false },
   TASK: { notification_type: "WORK_ITEM_ASSIGNED" },
   PROJECT: { notification_type: "PROJECT_UPDATED" },
+  MEETING: { notification_type__in: MEETING_TYPES_FILTER },
 };
 const PAGE_SIZE = 10;
 
@@ -48,6 +49,7 @@ export function EmployeeNotificationsPage() {
   const getIcon = (type: string) => {
     if (type?.includes("WORK_ITEM") || type?.includes("TASK")) return CheckSquare;
     if (type?.includes("PROJECT")) return FolderKanban;
+    if (type?.startsWith("MEETING")) return CalendarDays;
     return Info;
   };
 
@@ -83,7 +85,7 @@ export function EmployeeNotificationsPage() {
 
         {/* Filters */}
         <div className="flex gap-2 overflow-x-auto pb-2 custom-scrollbar">
-          {(["ALL", "UNREAD", "TASK", "PROJECT"] as const).map(f => (
+          {(["ALL", "UNREAD", "TASK", "PROJECT", "MEETING"] as const).map(f => (
             <button
               key={f}
               onClick={() => setFilter(f)}
@@ -96,7 +98,7 @@ export function EmployeeNotificationsPage() {
             >
               {f === "ALL" ? "All Activity" : 
                f === "UNREAD" ? "Unread" : 
-               f === "TASK" ? "Tasks" : "Projects"}
+               f === "TASK" ? "Tasks" : f === "PROJECT" ? "Projects" : "Meetings"}
             </button>
           ))}
         </div>

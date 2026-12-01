@@ -21,6 +21,7 @@ import {
 } from "@/api/employees.api";
 import { extractApiErrorMessage } from "@/infrastructure/apiClient";
 import { toast } from "sonner";
+import { EMPLOYEE_CODE_PATTERN, employeeProfilePath } from "@/features/employees/lib/employee-code";
 
 /* ─── Schema ─────────────────────────────────────────── */
 // Email is not editable by admins on the backend (EmployeeSerializer marks it read-only and
@@ -32,7 +33,8 @@ const schema = z.object({
   phone:            z.string().trim().max(20, "Max 20 digits")
                       .refine((v) => v === "" || /^\d+$/.test(v), "Digits only — no spaces, dashes or +")
                       .optional(),
-  employeeId:       z.string().trim().min(1, "Employee ID is required").max(20, "Max 20 characters"),
+  employeeId:       z.string().trim().min(1, "Employee ID is required").max(20, "Max 20 characters")
+                      .regex(EMPLOYEE_CODE_PATTERN, "Letters, digits, - and _ only (used in the profile URL)"),
   department:       z.string().min(1, "Department is required").max(100, "Max 100 characters"),
   designation:      z.string().trim().min(2, "Designation is required").max(100, "Max 100 characters"),
   employmentType:   z.enum(["FULL_TIME", "PART_TIME", "INTERN", "FREELANCER"]),
@@ -123,6 +125,7 @@ function LeadIcon({ children }: { children: React.ReactNode }) {
 
 /* ─── Main Page ──────────────────────────────────────── */
 export function EditEmployeePage() {
+  // Route param is the public employee code (/employees/:employeeId/edit → EMP-2026-1659).
   const { employeeId } = useParams();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -156,7 +159,7 @@ export function EditEmployeePage() {
   }, [employee, reset]);
 
   /**
-   * 1. PATCH /api/employees/{id}/            — employment fields (validated by EmployeeSerializer)
+   * 1. PATCH /api/employees/{employee_code}/ — employment fields (validated by EmployeeSerializer)
    * 2. PATCH /api/accounts/users/{user_uuid}/ — name / phone, only when changed
    */
   const updateMutation = useMutation({
@@ -173,35 +176,38 @@ export function EditEmployeePage() {
         emergency_contact_phone: data.emergencyPhone ?? "",
         address: data.address ?? "",
       };
-      const updated = await updateEmployee({ id: current.id, data: employeePatch });
+      const updated = await updateEmployee({ id: current.employee_id, data: employeePatch });
 
       const accountPatch: { name?: string; phone?: string } = {};
       if (data.name.trim() !== (current.name || "")) accountPatch.name = data.name.trim();
       if ((data.phone ?? "").trim() !== (current.phone || "")) accountPatch.phone = (data.phone ?? "").trim();
       if (Object.keys(accountPatch).length > 0) {
         if (!current.user) {
-          throw Object.assign(new Error("Employment details saved, but the linked login account is unknown so name/phone were not updated."), { partial: true });
+          throw Object.assign(new Error("Employment details saved, but the linked login account is unknown so name/phone were not updated."), { partial: true, code: updated.employee_id });
         }
         try {
           await updateEmployeeAccount(current.user, accountPatch);
         } catch (err) {
           const { message } = extractApiErrorMessage(err, "Account update failed.");
-          throw Object.assign(new Error(`Employment details saved, but name/phone could not be updated: ${message}`), { partial: true });
+          throw Object.assign(new Error(`Employment details saved, but name/phone could not be updated: ${message}`), { partial: true, code: updated.employee_id });
         }
       }
       return updated;
     },
-    onSuccess: () => {
+    onSuccess: (updated) => {
       queryClient.invalidateQueries({ queryKey: ['employees'] });
-      queryClient.invalidateQueries({ queryKey: ['employee', employeeId] });
+      queryClient.invalidateQueries({ queryKey: ['employee'] });
       toast.success("Employee updated successfully.");
-      navigate(`/employees/${employeeId}`);
+      // The employee code may have been changed, so open the profile at its new URL.
+      navigate(employeeProfilePath(updated.employee_id || (employeeId as string)));
     },
     onError: (err: unknown) => {
       if ((err as { partial?: boolean })?.partial) {
         queryClient.invalidateQueries({ queryKey: ['employees'] });
-        queryClient.invalidateQueries({ queryKey: ['employee', employeeId] });
+        queryClient.invalidateQueries({ queryKey: ['employee'] });
         toast.error((err as Error).message);
+        const code = (err as { code?: string }).code;
+        if (code && code !== employeeId) navigate(`${employeeProfilePath(code)}/edit`, { replace: true });
         return;
       }
       const { message, fieldErrors } = extractApiErrorMessage(err, "Failed to update employee.");
@@ -274,7 +280,7 @@ export function EditEmployeePage() {
   return (
     <AppLayout>
       {/* Back nav */}
-      <Link to={`/employees/${employeeId}`} className="inline-flex items-center gap-1.5 text-[13px] font-medium text-muted-foreground hover:text-foreground transition-colors mb-6">
+      <Link to={employeeProfilePath(employee?.employee_id || (employeeId as string))} className="inline-flex items-center gap-1.5 text-[13px] font-medium text-muted-foreground hover:text-foreground transition-colors mb-6">
         <ArrowLeft className="h-4 w-4" />
         Back to Profile
       </Link>
@@ -424,7 +430,7 @@ export function EditEmployeePage() {
         {/* Sticky Footer */}
         <div className="fixed bottom-0 left-0 right-0 z-50 border-t border-border/60 bg-white/95 backdrop-blur-sm px-6 py-4 shadow-[0_-4px_20px_rgba(0,0,0,0.06)]">
           <div className="mx-auto flex max-w-[1600px] items-center justify-between gap-4">
-            <Button type="button" variant="outline" onClick={() => navigate(`/employees/${employeeId}`)} className="h-11 px-6 rounded-xl text-[13px]">
+            <Button type="button" variant="outline" onClick={() => navigate(employeeProfilePath(employee?.employee_id || (employeeId as string)))} className="h-11 px-6 rounded-xl text-[13px]">
               Cancel
             </Button>
             <Button

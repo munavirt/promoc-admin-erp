@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
-import { useNavigate, Link, useParams } from "react-router-dom";
+import { useNavigate, Link, Navigate, useParams } from "react-router-dom";
 import { AlertTriangle, ArrowLeft, RefreshCcw } from "lucide-react";
 import { toast } from "sonner";
 import { AppLayout } from "@/components/layout/app-layout";
 import { Button } from "@/components/ui/button";
 import { extractApiErrorMessage } from "@/infrastructure/apiClient";
-import type { TaskBackend, UpdateTaskPayload } from "@/api/tasks.api";
+import { canonicalTaskPath, taskKey, taskPath, type TaskBackend, type UpdateTaskPayload } from "@/api/tasks.api";
 import { useTask, useUpdateTask } from "../hooks/use-tasks";
 import { TaskForm, applyTaskFieldErrors, toAssigneeField, toTaskPayload, type TaskFormValues } from "../components/task-form";
 
@@ -53,18 +53,22 @@ export function EditTaskPage() {
     }
     if (Object.keys(payload).length === 0) {
       toast.info("No changes to save.");
-      navigate(`/tasks/${snapshot.id}`);
+      navigate(taskPath(snapshot) ?? "/tasks");
       return;
     }
     try {
-      await updateTaskMutation.mutateAsync({ id: snapshot.id, data: payload });
+      await updateTaskMutation.mutateAsync({ id: taskKey(snapshot), data: payload });
     } catch (err) {
       applyTaskFieldErrors(err, setError);
       return;
     }
     toast.success("Task updated successfully.");
-    navigate(`/tasks/${snapshot.id}`);
+    navigate(taskPath(snapshot) ?? "/tasks");
   };
+
+  // Old numeric URL (/tasks/1/edit) → /tasks/TK-2026-0001/edit.
+  const canonical = canonicalTaskPath(taskId, task?.task_code);
+  if (canonical) return <Navigate to={`${canonical}/edit`} replace />;
 
   if (isLoading || (task && !defaults)) {
     return (
@@ -100,7 +104,7 @@ export function EditTaskPage() {
 
   return (
     <AppLayout>
-      <Link to={`/tasks/${snapshot.id}`} className="inline-flex items-center gap-1.5 text-[13px] font-medium text-muted-foreground hover:text-foreground transition-colors mb-6">
+      <Link to={taskPath(snapshot) ?? "/tasks"} className="inline-flex items-center gap-1.5 text-[13px] font-medium text-muted-foreground hover:text-foreground transition-colors mb-6">
         <ArrowLeft className="h-4 w-4" /> Back to Task
       </Link>
 
@@ -121,7 +125,7 @@ export function EditTaskPage() {
         submitLabel="Save Changes"
         pendingLabel="Saving..."
         isPending={updateTaskMutation.isPending}
-        onCancel={() => navigate(`/tasks/${snapshot.id}`)}
+        onCancel={() => navigate(taskPath(snapshot) ?? "/tasks")}
         onSubmit={handleSubmit}
       />
     </AppLayout>

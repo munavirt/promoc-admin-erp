@@ -2,12 +2,12 @@ import { useNavigate } from "react-router-dom";
 import { cn } from "@/lib/utils";
 import {
   ClipboardCheck, RefreshCcw, CheckCircle2, FolderKanban,
-  CalendarDays, Bell, MoreHorizontal, Trash2, CheckCircle, ExternalLink
+  CalendarDays, CalendarClock, CalendarSync, CalendarX2, AlarmClock, Bell, MoreHorizontal, CheckCircle, ExternalLink
 } from "lucide-react";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger
 } from "@/components/ui/dropdown-menu";
-import { notificationTarget, type NotificationBackend } from "@/api/notifications.api";
+import { notificationCategory, notificationTarget, type NotificationBackend } from "@/api/notifications.api";
 import { useStore } from "@/store";
 import { useMarkNotificationRead } from "../hooks/use-notifications";
 import { formatDistanceToNow } from "date-fns";
@@ -28,13 +28,12 @@ const TYPE_CONFIG: Record<string, { icon: React.ReactNode; color: string; bg: st
   "TASK_COMPLETED":  { icon: <CheckCircle2 className="h-4 w-4" />,   color: "text-emerald-600", bg: "bg-emerald-100" },
   "PROJECT_UPDATED": { icon: <FolderKanban className="h-4 w-4" />,   color: "text-purple-600",  bg: "bg-purple-100" },
   "MEETING_CREATED": { icon: <CalendarDays className="h-4 w-4" />,   color: "text-teal-600",    bg: "bg-teal-100" },
+  "MEETING_UPDATED": { icon: <CalendarSync className="h-4 w-4" />,   color: "text-teal-600",    bg: "bg-teal-100" },
+  "MEETING_TODAY":   { icon: <CalendarClock className="h-4 w-4" />,  color: "text-teal-600",    bg: "bg-teal-100" },
+  "MEETING_REMINDER":{ icon: <AlarmClock className="h-4 w-4" />,     color: "text-amber-600",   bg: "bg-amber-100" },
+  "MEETING_CANCELLED":{ icon: <CalendarX2 className="h-4 w-4" />,    color: "text-red-600",     bg: "bg-red-100" },
+  "INVOICE_OVERDUE": { icon: <CalendarClock className="h-4 w-4" />,  color: "text-primary",     bg: "bg-brand-soft" },
   "GENERAL":         { icon: <Bell className="h-4 w-4" />,           color: "text-slate-600",   bg: "bg-slate-100" },
-};
-
-const PRIORITY_COLORS: Record<string, string> = {
-  HIGH:   "bg-red-500",
-  MEDIUM: "bg-amber-400",
-  LOW:    "bg-emerald-500",
 };
 
 export function NotificationCard({ notification, onClick, isDropdown }: NotificationCardProps) {
@@ -42,7 +41,7 @@ export function NotificationCard({ notification, onClick, isDropdown }: Notifica
   const { currentUser } = useStore();
   const markReadMutation = useMarkNotificationRead();
   const config = TYPE_CONFIG[notification.notification_type] || TYPE_CONFIG["GENERAL"];
-  const priorityColor = PRIORITY_COLORS[notification.priority] || "bg-slate-300";
+  const category = notificationCategory(notification);
 
   // Only navigate when the backend supplied a resolvable reference (WORK_ITEM → task).
   const actionUrl = notificationTarget(notification, currentUser?.role);
@@ -73,12 +72,12 @@ export function NotificationCard({ notification, onClick, isDropdown }: Notifica
       className={cn(
         "group relative flex items-start gap-3 p-3.5 transition-all duration-200 cursor-pointer overflow-hidden",
         isDropdown ? "rounded-lg" : "rounded-xl border border-border/50",
-        !notification.is_read ? "bg-blue-50/50" : "bg-white hover:bg-secondary/30",
+        !notification.is_read ? "bg-[#f2f7ff] hover:bg-[#ebf2ff]" : "bg-white hover:bg-secondary/40",
         !isDropdown && "hover:shadow-sm hover:border-primary/20"
       )}
     >
-      {/* Priority Indicator - tiny left bar */}
-      <div className={cn("absolute left-0 top-0 bottom-0 w-1", priorityColor)} />
+      {/* Unread accent: a thin brand bar, quiet once read */}
+      {!notification.is_read && <div className="absolute left-0 top-3 bottom-3 w-[3px] rounded-full bg-primary" />}
 
       {/* Icon */}
       <div className={cn("flex h-8 w-8 shrink-0 items-center justify-center rounded-full mt-0.5", config.bg, config.color)}>
@@ -93,8 +92,11 @@ export function NotificationCard({ notification, onClick, isDropdown }: Notifica
         <p className="text-[12px] text-muted-foreground mt-0.5 line-clamp-2 leading-relaxed">
           {notification.message}
         </p>
-        <p className="text-[10px] font-medium text-muted-foreground/70 mt-1.5" title={created.toLocaleString()}>
-          {timeAgo}{!actionUrl && notification.reference_type ? ` · ${notification.reference_type.toLowerCase().replace("_", " ")}` : ""}
+        <p className="text-[10.5px] font-medium text-muted-foreground/80 mt-1.5" title={created.toLocaleString()}>
+          {category && <span className="font-semibold text-primary/80">{category}</span>}
+          {category && timeAgo ? " · " : ""}
+          {timeAgo}
+          {!category && !actionUrl && notification.reference_type ? ` · ${notification.reference_type.toLowerCase().replace("_", " ")}` : ""}
         </p>
       </div>
 

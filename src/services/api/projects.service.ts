@@ -1,20 +1,23 @@
 /**
  * Real Project service — Django `projects` app (ProjectViewSet, IsAuthenticated + IsProjectMemberOrAdmin).
  *
- *   GET    /api/projects/                 ?page, search (project_name, client__company_name, description),
- *                                          status, priority, ordering (created_at, deadline, start_date, progress)
+ * Projects are addressed by their public ID ({code} = PR-2026-0001):
+ *
+ *   GET    /api/projects/                 ?page, search (project_code, project_name, client__company_name, description),
+ *                                          status, priority, client, project_code, ordering
  *   POST   /api/projects/                 ProjectSerializer (client must be an ACTIVE client id)
- *   GET    /api/projects/{id}/
- *   PATCH  /api/projects/{id}/
- *   DELETE /api/projects/{id}/            soft delete: status=CANCELLED ("archived") → { message }
- *   GET    /api/projects/{id}/members/
- *   POST   /api/projects/{id}/members/    { employee, role_in_project } (admin only)
- *   DELETE /api/projects/{id}/members/{member_id}/  (admin only; hard delete of the membership row)
+ *   GET    /api/projects/{code}/          ProjectDetailSerializer (+ member/task counts); a numeric pk also works (GET only)
+ *   PATCH  /api/projects/{code}/
+ *   DELETE /api/projects/{code}/          archive: status=CANCELLED → { message }
+ *   POST   /api/projects/{code}/restore/  undo archive → ProjectSerializer
+ *   GET    /api/projects/{code}/activity/ paginated timeline, newest first
+ *   GET    /api/projects/{code}/members/
+ *   POST   /api/projects/{code}/members/  { employee, role_in_project } (admin only)
+ *   DELETE /api/projects/{code}/members/{member_id}/  (admin only)
  *
- * NOTE: get_queryset() excludes status=CANCELLED, so archived projects are never listed and
- * their detail answers 404. There is no `client` filter (search by client name is supported).
+ * Archived projects are hidden from the list unless ?status=CANCELLED; admins can still open them.
  *
- * Related work items (read-only here): GET /api/work-items/?project={id}
+ * Project tasks: GET /api/work-items/?project__project_code={code}
  */
 import type {
   AssignMemberPayload,
@@ -24,6 +27,7 @@ import type {
   ProjectWorkItem,
   ProjectWritePayload,
 } from "@/api/projects.api";
+import type { ProjectActivityEvent, ProjectDetailBackend } from "@/api/projects.api";
 import { apiClient, cleanParams, isPaginated, type Paginated } from "@/infrastructure/apiClient";
 
 const BASE = "/projects/";
@@ -82,8 +86,8 @@ export const projectsService = {
     return walk<ProjectBackend>(BASE, { ...params }, signal);
   },
 
-  async getById(id: string | number, signal?: AbortSignal): Promise<ProjectBackend> {
-    const { data } = await apiClient.get<ProjectBackend>(detailUrl(id), { signal });
+  async getById(id: string | number, signal?: AbortSignal): Promise<ProjectDetailBackend> {
+    const { data } = await apiClient.get<ProjectDetailBackend>(detailUrl(id), { signal });
     return data;
   },
 
@@ -97,10 +101,25 @@ export const projectsService = {
     return data;
   },
 
-  /** Soft delete — backend sets status=CANCELLED and the project disappears from the API. */
-  async archive(id: string | number): Promise<{ message: string }> {
-    const { data } = await apiClient.delete<{ message: string }>(detailUrl(id));
+  /** Soft delete — backend sets status=CANCELLED; the project leaves the default list. */
+  async archive(code: string): Promise<{ message: string }> {
+    const { data } = await apiClient.delete<{ message: string }>(detailUrl(code));
     return data;
+  },
+
+  async restore(code: string): Promise<ProjectBackend> {
+    const { data } = await apiClient.post<ProjectBackend>(`${detailUrl(code)}restore/`);
+    return data;
+  },
+
+  async listActivity(code: string, page = 1, signal?: AbortSignal): Promise<Paginated<ProjectActivityEvent>> {
+    const { data } = await apiClient.get<Paginated<ProjectActivityEvent> | ProjectActivityEvent[]>(`${detailUrl(code)}activity/`, {
+      params: cleanParams({ page }),
+      signal,
+    });
+    if (isPaginated<ProjectActivityEvent>(data)) return data;
+    const list = Array.isArray(data) ? data : [];
+    return { count: list.length, next: null, previous: null, results: list };
   },
 
   async getMembers(id: string | number, signal?: AbortSignal): Promise<ProjectMemberBackend[]> {
@@ -122,8 +141,8 @@ export const projectsService = {
     return data;
   },
 
-  /** Work items of a project (excludes CANCELLED, per backend default). Read-only use. */
-  listWorkItems(projectId: string | number, signal?: AbortSignal): Promise<ProjectWorkItem[]> {
-    return walk<ProjectWorkItem>("/work-items/", { project: projectId }, signal);
+  /** Work items of a project, filtered by the backend (excludes CANCELLED, per backend default). */
+  listWorkItems(code: string, signal?: AbortSignal): Promise<ProjectWorkItem[]> {
+    return walk<ProjectWorkItem>("/work-items/", { project__project_code: code }, signal);
   },
 };

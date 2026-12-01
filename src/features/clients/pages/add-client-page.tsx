@@ -4,7 +4,7 @@ import { ArrowLeft } from "lucide-react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { AppLayout } from "@/components/layout/app-layout";
-import { createClient } from "@/api/clients.api";
+import { clientProfilePath, createClient } from "@/api/clients.api";
 import { useStore } from "@/store";
 import { ClientForm, EMPTY_CLIENT_FORM, toClientPayload, type ClientFormValues } from "../components/client-form";
 
@@ -22,7 +22,7 @@ export function AddClientPage() {
     queryClient.invalidateQueries({ queryKey: ["clients"] });
     toast.success("Client created successfully.");
     // The create response has no id; the service resolves it by exact company name.
-    navigate(client ? `/clients/${client.id}` : "/clients");
+    navigate(client?.client_code ? clientProfilePath(client.client_code) : "/clients");
   };
 
   return (

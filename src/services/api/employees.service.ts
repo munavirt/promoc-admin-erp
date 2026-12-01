@@ -1,11 +1,17 @@
 /**
  * Real Employee service — Django `employees` app (EmployeeViewSet, Admin only).
  *
- *   GET    /api/employees/            ?page, search, department, designation, status, employment_type, ordering
- *   POST   /api/employees/            EmployeeCreateSerializer (also creates the linked User account)
- *   GET    /api/employees/{id}/
- *   PATCH  /api/employees/{id}/       EmployeeSerializer (name/email/phone/role are read-only here)
- *   DELETE /api/employees/{id}/       soft delete: status=TERMINATED and user.is_active=False
+ * Employees are addressed by their public employee code ({code} = EMP-2026-1659).
+ *
+ *   GET    /api/employees/                   ?page, search, department, designation, status, employment_type, ordering
+ *   POST   /api/employees/                   EmployeeCreateSerializer (linked User has no usable password; no
+ *                                            password is generated or returned — employee login is a future phase)
+ *   GET    /api/employees/{code}/
+ *   PATCH  /api/employees/{code}/            EmployeeSerializer; JSON, or multipart for `banner`; `remove_banner`
+ *   DELETE /api/employees/{code}/            soft delete: status=TERMINATED and user.is_active=False
+ *   GET    /api/employees/{code}/banner/     private banner image (inline)
+ *   GET    /api/employees/{code}/projects/   project memberships (paginated)
+ *   GET    /api/employees/{code}/activity/   derived activity timeline (paginated)
  *
  * Linked account fields (name, phone, is_active) are written through the admin-only
  *   GET/PATCH /api/accounts/users/{user_uuid}/
@@ -14,14 +20,24 @@ import type {
   CreateEmployeePayload,
   CreateEmployeeResponse,
   EmployeeAccount,
+  EmployeeActivityEvent,
   EmployeeBackend,
   EmployeeListParams,
+  EmployeeProjectMembership,
   EmployeeUpdatePayload,
 } from "@/api/employees.api";
-import { apiClient, cleanParams, isPaginated, type Paginated } from "@/infrastructure/apiClient";
+import { API_BASE_URL, apiClient, cleanParams, isPaginated, type Paginated } from "@/infrastructure/apiClient";
 
 const BASE = "/employees/";
-const detailUrl = (id: string | number) => `${BASE}${encodeURIComponent(String(id))}/`;
+/** `code` is the employee code (EMP-2026-1659). */
+const detailUrl = (code: string | number) => `${BASE}${encodeURIComponent(String(code))}/`;
+const BACKEND_ORIGIN = API_BASE_URL.replace(/\/api$/, "");
+
+function asPage<T>(data: Paginated<T> | T[]): Paginated<T> {
+  if (isPaginated<T>(data)) return data;
+  const list = Array.isArray(data) ? data : [];
+  return { count: list.length, next: null, previous: null, results: list };
+}
 const userUrl = (userId: string) => `/accounts/users/${encodeURIComponent(userId)}/`;
 
 /** Fields EmployeeSerializer accepts on update. */
@@ -93,9 +109,44 @@ export const employeesService = {
   },
 
   /** Soft delete — backend sets status=TERMINATED and deactivates the login account. */
-  async terminate(id: string | number): Promise<{ message: string }> {
-    const { data } = await apiClient.delete<{ message: string }>(detailUrl(id));
+  async terminate(code: string): Promise<{ message: string }> {
+    const { data } = await apiClient.delete<{ message: string }>(detailUrl(code));
     return data;
+  },
+
+  async uploadBanner(code: string, file: File): Promise<EmployeeBackend> {
+    const form = new FormData();
+    form.append("banner", file);
+    const { data } = await apiClient.patch<EmployeeBackend>(detailUrl(code), form);
+    return data;
+  },
+
+  async removeBanner(code: string): Promise<EmployeeBackend> {
+    const { data } = await apiClient.patch<EmployeeBackend>(detailUrl(code), { remove_banner: true });
+    return data;
+  },
+
+  /** `bannerUrl` is the server path from EmployeeSerializer.banner_url (/api/employees/…/banner/?v=…). */
+  async getBannerBlob(bannerUrl: string, signal?: AbortSignal): Promise<Blob> {
+    const url = /^https?:\/\//i.test(bannerUrl) ? bannerUrl : `${BACKEND_ORIGIN}${bannerUrl}`;
+    const { data } = await apiClient.get<Blob>(url, { responseType: "blob", signal });
+    return data;
+  },
+
+  async listProjects(code: string, page = 1, signal?: AbortSignal): Promise<Paginated<EmployeeProjectMembership>> {
+    const { data } = await apiClient.get<Paginated<EmployeeProjectMembership>>(`${detailUrl(code)}projects/`, {
+      params: { page },
+      signal,
+    });
+    return asPage(data);
+  },
+
+  async listActivity(code: string, page = 1, signal?: AbortSignal): Promise<Paginated<EmployeeActivityEvent>> {
+    const { data } = await apiClient.get<Paginated<EmployeeActivityEvent>>(`${detailUrl(code)}activity/`, {
+      params: { page },
+      signal,
+    });
+    return asPage(data);
   },
 
   async getAccount(userId: string, signal?: AbortSignal): Promise<EmployeeAccount> {

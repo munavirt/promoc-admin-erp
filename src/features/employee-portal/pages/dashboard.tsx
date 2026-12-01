@@ -187,7 +187,7 @@ export function EmployeeDashboard() {
                         <span className="text-[14px] font-semibold text-foreground truncate">{project.project_name}</span>
                         <span className="text-[12px] text-muted-foreground font-medium">Due {format(new Date(project.deadline), "MMM d, yyyy")}</span>
                       </div>
-                      <Link to={`/projects/${project.id}`} className="flex items-center gap-1.5 text-[12px] font-medium text-blue-600 hover:underline">
+                      <Link to={`/projects/${encodeURIComponent(String(project.project_code ?? project.id))}`} className="flex items-center gap-1.5 text-[12px] font-medium text-blue-600 hover:underline">
                         View <ArrowRight className="w-3.5 h-3.5" />
                       </Link>
                     </div>

@@ -168,7 +168,10 @@ describe("Notifications", () => {
     assert.equal(notifications.notificationTarget(n, "ADMIN"), "/tasks/42");
     assert.equal(notifications.notificationTarget(n, "EMPLOYEE"), "/tasks?task=42");
     assert.equal(notifications.notificationTarget({ reference_type: "", reference_id: "" }, "ADMIN"), null);
-    assert.equal(notifications.notificationTarget({ reference_type: "INVOICE", reference_id: "5" }, "ADMIN"), null);
+    // Overdue invoice notifications open the Finance invoice page (admin workspace only).
+    assert.equal(notifications.notificationTarget({ reference_type: "INVOICE", reference_id: "5" }, "ADMIN"), "/finance/invoices/5");
+    assert.equal(notifications.notificationTarget({ reference_type: "INVOICE", reference_id: "5" }, "EMPLOYEE"), null);
+    assert.equal(notifications.notificationTarget({ reference_type: "CLIENT", reference_id: "5" }, "ADMIN"), null);
     assert.equal(notifications.notificationTarget({ reference_type: "WORK_ITEM", reference_id: "../x" }, "ADMIN"), null);
   });
 });

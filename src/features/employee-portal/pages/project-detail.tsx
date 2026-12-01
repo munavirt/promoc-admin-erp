@@ -39,11 +39,14 @@ export function EmployeeProjectDetailPage() {
     queryFn: ({ signal }) => getMeTasks(signal),
   });
 
-  const project = projects.find((p: any) => String(p.id) === String(id));
-  const projectTasks = tasks.filter((t: any) => {
-    const pId = typeof t.project === 'object' ? t.project.id : t.project;
-    return String(pId) === String(id);
-  });
+  // The route carries the public project ID (PR-2026-0001); old links carry the numeric id.
+  const project = projects.find((p: any) => p.project_code === id || String(p.id) === String(id));
+  const projectTasks = project
+    ? tasks.filter((t: any) => {
+        const pId = typeof t.project === 'object' ? t.project.id : t.project;
+        return String(pId) === String(project.id);
+      })
+    : [];
 
   if (projectsLoading) {
     return <div className="p-12 text-center text-muted-foreground">Loading project...</div>;

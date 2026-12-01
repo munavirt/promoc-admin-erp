@@ -83,6 +83,63 @@ async function page<T>(url: string, params: Record<string, unknown>, signal?: Ab
   return { count: list.length, next: null, previous: null, results: list };
 }
 
+/** Concurrent page requests used by {@link listEvery}. */
+const LIST_EVERY_CONCURRENCY = 6;
+/**
+ * Records per request for {@link listEvery}: the ?page_size the income and expense lists accept
+ * (FinanceRecordPagination.max_page_size in the backend). Other lists keep the default of 10.
+ */
+export const LIST_EVERY_PAGE_SIZE = 500;
+
+export interface AllRecords<T> {
+  results: T[];
+  /** Total the server reported for the filters. */
+  count: number;
+  /**
+   * True when fewer records arrived than the server's count (records changed while loading).
+   * There is no page cap: every page up to the count is fetched.
+   */
+  truncated: boolean;
+}
+
+/**
+ * Every record matching the filters, requested LIST_EVERY_PAGE_SIZE at a time. Reads the
+ * total from page 1, then fetches all remaining pages in parallel (a few at a time). The page
+ * count uses the size the server actually returned, so it stays correct if the server caps
+ * or ignores page_size. Pages are keyed by number, so results keep the server's ordering;
+ * records are de-duplicated by id in case a record is added while paging.
+ */
+async function listEvery<T extends { id: number | string }>(
+  url: string,
+  params: Record<string, unknown>,
+  signal?: AbortSignal,
+): Promise<AllRecords<T>> {
+  const query = { ...params, page_size: LIST_EVERY_PAGE_SIZE };
+  const first = await page<T>(url, { ...query, page: 1 }, signal);
+  const perPage = first.results.length;
+  if (!first.next || perPage === 0) {
+    return { results: first.results, count: first.count, truncated: first.results.length < first.count };
+  }
+  const lastPage = Math.ceil(first.count / perPage);
+  const rest: T[][] = new Array(Math.max(0, lastPage - 1));
+  let nextPage = 2;
+  const worker = async () => {
+    while (nextPage <= lastPage) {
+      const n = nextPage++;
+      rest[n - 2] = (await page<T>(url, { ...query, page: n }, signal)).results;
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(LIST_EVERY_CONCURRENCY, lastPage - 1) }, worker));
+  const seen = new Set<string>();
+  const results = [first.results, ...rest].flat().filter((r) => {
+    const key = String(r.id);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  return { results, count: first.count, truncated: results.length < first.count };
+}
+
 const INCOME_FIELDS = ["category", "description", "amount", "received_date", "payment_method", "reference_number", "notes"] as const;
 const EXPENSE_FIELDS = ["category", "description", "amount", "expense_date", "payment_method", "vendor_name", "reference_number", "notes"] as const;
 
@@ -238,6 +295,14 @@ export const financeApiService = {
 
   /* ─── Expenses ─── */
   listExpenses: (params: FinanceListParams = {}, signal?: AbortSignal) => page<ExpenseRecordDTO>("/finance/expenses/", { ...params }, signal),
+  /**
+   * Every income / expense record dated within [start_date, end_date] (inclusive), the same
+   * records GET /finance/overview/trends/ sums for that range. Used by the overview histogram.
+   */
+  listAllIncomeInRange: (range: { start_date: string; end_date: string }, signal?: AbortSignal) =>
+    listEvery<IncomeRecordDTO>("/finance/income/", { ...range }, signal),
+  listAllExpensesInRange: (range: { start_date: string; end_date: string }, signal?: AbortSignal) =>
+    listEvery<ExpenseRecordDTO>("/finance/expenses/", { ...range }, signal),
   async getExpense(id: number | string, signal?: AbortSignal): Promise<ExpenseRecordDTO> {
     const { data } = await apiClient.get<ExpenseRecordDTO>(`/finance/expenses/${encodeURIComponent(String(id))}/`, { signal });
     return data;
@@ -265,7 +330,10 @@ export const financeApiService = {
     const { data } = await apiClient.get<OverviewTrendsDTO>("/finance/overview/trends/", { params: cleanParams({ ...q }), signal });
     return data;
   },
-  async getRecentTransactions(params: { limit?: number; type?: CategoryType } = {}, signal?: AbortSignal): Promise<RecentTransactionsDTO> {
+  async getRecentTransactions(
+    params: { limit?: number; type?: CategoryType; period?: OverviewQuery["period"] } = {},
+    signal?: AbortSignal,
+  ): Promise<RecentTransactionsDTO> {
     const { data } = await apiClient.get<RecentTransactionsDTO>("/finance/overview/recent-transactions/", { params: cleanParams(params), signal });
     return data;
   },

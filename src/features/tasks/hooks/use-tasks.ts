@@ -1,17 +1,21 @@
-import { useQuery, useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useRef, useState } from "react";
+import { keepPreviousData, useQuery, useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import {
-  getTasks, getTask, getDueTodayTasks, getMyTasks, getOverdueTasks,
+  getTasks, getTask, getDueTodayTasks, getMyTasks, getOverdueTasks, listTaskActivity, labelForTaskStatus, taskKey,
   createTask, updateTask, archiveTask, assignEmployee, updateTaskProgress, updateTaskStatus,
   getTaskComments, addTaskComment, getTaskAttachments, uploadTaskAttachment,
-  type CreateTaskPayload, type UpdateTaskPayload,
+  type CreateTaskPayload, type UpdateTaskPayload, type TaskBackend,
 } from "@/api/tasks.api";
+import { createBoardMover, taskApiReason, type BoardFilters } from "../lib/board";
+
+export { taskApiReason };
 import { extractApiErrorMessage } from "@/infrastructure/apiClient";
 import { toast } from "sonner";
 
 /**
  * Query keys
  *   ["tasks"]                     all visible tasks (dashboard/reports); ["tasks","list",params]; ["tasks","stats"]; ["tasks","board",…]
- *   ["task", id] (+ "comments" / "attachments")
+ *   ["task", code] (+ "comments" / "attachments" / "activity") — code = public task ID (TK-2026-0001)
  *   ["me-tasks"]                  employee portal
  *   ["project", id, "work-items"] project detail Tasks tab
  *   ["dueToday"], ["overdueTasks"], ["myTasks"]
@@ -29,9 +33,15 @@ export function invalidateTaskData(queryClient: QueryClient, taskId?: string | n
 export const useTasks = () =>
   useQuery({ queryKey: ["tasks"], queryFn: ({ signal }) => getTasks(signal) });
 
+export const taskQueryKeys = {
+  detail: (code: string) => ["task", code] as const,
+  activity: (code: string, page: number) => ["task", code, "activity", page] as const,
+};
+
+/** Detail by public ID (or by numeric pk for old links — the page then redirects). */
 export const useTask = (id?: string | number) =>
   useQuery({
-    queryKey: ["task", String(id)],
+    queryKey: taskQueryKeys.detail(String(id)),
     queryFn: ({ signal }) => getTask(id as string | number, signal),
     enabled: id !== undefined && id !== "",
   });
@@ -102,11 +112,36 @@ export const useUpdateTaskStatus = () => {
     mutationFn: ({ id, status }: { id: string | number; status: string }) => updateTaskStatus(id, status),
     onSuccess: (_d, v) => {
       invalidateTaskData(queryClient, v.id);
-      toast.success("Task status updated.");
+      toast.success(`Status changed to ${labelForTaskStatus(v.status)}.`);
     },
-    onError: (err) => toast.error(extractApiErrorMessage(err, "Failed to update task status.").message),
+    onError: (err) => toast.error(taskApiReason(err, "Failed to update task status.")),
   });
 };
+
+export const useTaskActivity = (code: string, page = 1) =>
+  useQuery({
+    queryKey: taskQueryKeys.activity(code, page),
+    queryFn: ({ signal }) => listTaskActivity(code, page, signal),
+    placeholderData: keepPreviousData,
+  });
+
+/**
+ * Board status moves (drag-and-drop and the card's "Move to" menu): optimistic, persisted through
+ * PATCH update_status, rolled back with an error toast on failure. A task that is already being
+ * moved ignores further drops until the request settles (see createBoardMover).
+ */
+export function useBoardMove(filters: BoardFilters) {
+  const queryClient = useQueryClient();
+  const [pendingIds, setPendingIds] = useState<ReadonlySet<string>>(new Set());
+  const mover = useRef<ReturnType<typeof createBoardMover> | null>(null);
+  mover.current ??= createBoardMover(queryClient, {
+    notify: { success: (m) => toast.success(m), error: (m) => toast.error(m) },
+    onPendingChange: setPendingIds,
+    afterSettle: (task) => invalidateTaskData(queryClient, taskKey(task)),
+  });
+  const move = (task: TaskBackend, to: string) => mover.current!.move(task, to, filters);
+  return { move, pendingIds };
+}
 
 export const useTaskComments = (id?: string | number) =>
   useQuery({

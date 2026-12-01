@@ -1,5 +1,5 @@
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { ChevronDown, CircleUserRound, LogOut, Menu, Search, Settings } from "lucide-react";
+import { ChevronDown, LogOut, Menu, Search } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { useStore } from "@/store";
@@ -133,15 +133,6 @@ export function Navbar({ setMobileMenuOpen, mobileMenuOpen, setOpenCommand }: Na
                 <p className="eyebrow mt-1.5 !text-primary">{currentUser?.role || "ADMIN"}</p>
               </div>
             </DropdownMenuLabel>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem className="cursor-pointer text-[13px]" onClick={() => navigate("/settings?tab=account")}>
-              <CircleUserRound className="mr-2 h-4 w-4 text-muted-foreground" />
-              Account settings
-            </DropdownMenuItem>
-            <DropdownMenuItem className="cursor-pointer text-[13px]" onClick={() => navigate("/settings")}>
-              <Settings className="mr-2 h-4 w-4 text-muted-foreground" />
-              Agency settings
-            </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem
               className="cursor-pointer text-[13px] text-negative focus:bg-negative-soft focus:text-negative"

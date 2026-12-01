@@ -1,18 +1,23 @@
 /**
  * Real Client service — Django `clients` app (ClientViewSet, IsAuthenticated + IsAdmin).
+ * Detail paths use the public client ID ({code} = CL-2026-0001).
  *
- *   GET    /api/clients/          ?page, search (company_name, contact_person, email, phone), status, ordering (company_name, created_at)
- *   POST   /api/clients/          ClientCreateSerializer — response has NO `id` (see `create`)
- *   GET    /api/clients/{id}/
- *   PATCH  /api/clients/{id}/     ClientSerializer (created_by/created_at/updated_at read-only)
- *   DELETE /api/clients/{id}/     soft delete: status=INACTIVE → { message }
- *
- * NOTE: get_queryset() excludes status=INACTIVE for every action, so inactive clients are never
- * listed and their detail/edit/delete answer 404. There is no API to reactivate them.
+ *   GET    /api/clients/                 ?page, search (client_code, company_name, contact_person, email, phone),
+ *                                        status (default list hides INACTIVE), ordering (company_name, created_at, client_code)
+ *   POST   /api/clients/                 → full client incl. id and client_code
+ *   GET    /api/clients/{code}/          + project_count, meeting_count, note_count (numeric pk also accepted)
+ *   PATCH  /api/clients/{code}/
+ *   DELETE /api/clients/{code}/          soft delete: status=INACTIVE → { message }
+ *   POST   /api/clients/{code}/activate/ status=ACTIVE → client
+ *   GET    /api/clients/{code}/notes/    paginated, newest first;  POST { body }
+ *   PATCH  /api/clients/{code}/notes/{id}/ { body };  DELETE
+ *   GET    /api/clients/{code}/activity/ paginated timeline, newest first
  */
 import type {
+  ClientActivityEvent,
   ClientBackend,
   ClientListParams,
+  ClientNote,
   ClientWritePayload,
 } from "@/api/clients.api";
 import { apiClient, cleanParams, isPaginated, type Paginated } from "@/infrastructure/apiClient";
@@ -96,9 +101,38 @@ export const clientsService = {
     return data;
   },
 
-  /** Soft delete — backend sets status=INACTIVE; the client then disappears from every API response. */
-  async deactivate(id: string | number): Promise<{ message: string }> {
-    const { data } = await apiClient.delete<{ message: string }>(detailUrl(id));
+  /** Soft delete — backend sets status=INACTIVE (hidden from the default list, still viewable by ID). */
+  async deactivate(code: string): Promise<{ message: string }> {
+    const { data } = await apiClient.delete<{ message: string }>(detailUrl(code));
+    return data;
+  },
+
+  async activate(code: string): Promise<ClientBackend> {
+    const { data } = await apiClient.post<ClientBackend>(`${detailUrl(code)}activate/`);
+    return data;
+  },
+
+  async listNotes(code: string, page = 1, signal?: AbortSignal): Promise<Paginated<ClientNote>> {
+    const { data } = await apiClient.get<Paginated<ClientNote>>(`${detailUrl(code)}notes/`, { params: { page }, signal });
+    return data;
+  },
+
+  async addNote(code: string, body: string): Promise<ClientNote> {
+    const { data } = await apiClient.post<ClientNote>(`${detailUrl(code)}notes/`, { body });
+    return data;
+  },
+
+  async updateNote(code: string, id: number, body: string): Promise<ClientNote> {
+    const { data } = await apiClient.patch<ClientNote>(`${detailUrl(code)}notes/${id}/`, { body });
+    return data;
+  },
+
+  async deleteNote(code: string, id: number): Promise<void> {
+    await apiClient.delete(`${detailUrl(code)}notes/${id}/`);
+  },
+
+  async listActivity(code: string, page = 1, signal?: AbortSignal): Promise<Paginated<ClientActivityEvent>> {
+    const { data } = await apiClient.get<Paginated<ClientActivityEvent>>(`${detailUrl(code)}activity/`, { params: { page }, signal });
     return data;
   },
 };

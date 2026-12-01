@@ -10,7 +10,6 @@ import {
   Bell,
   CalendarDays,
   UserCircle,
-  Settings,
   LogOut,
   Menu,
   X,
@@ -27,7 +26,6 @@ const NAVIGATION = [
 
 const SECONDARY_NAVIGATION = [
   { name: "Profile", href: "/profile", icon: UserCircle },
-  { name: "Settings", href: "/settings", icon: Settings },
 ];
 
 function getInitials(name?: string) {

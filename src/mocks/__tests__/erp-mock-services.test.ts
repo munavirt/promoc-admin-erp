@@ -6,7 +6,7 @@ import { MockValidationError } from "@/mocks/types";
 import { mockAuthService } from "@/services/mock/mock-auth.service";
 
 /**
- * Remaining mock-backed modules (Users, workspace/meetings) and the legacy demo-auth service.
+ * Remaining mock-backed modules (Users, workspace files/activities) and the legacy demo-auth service.
  * Auth & Employees (Phase 1), Clients & Projects (Phase 2) and Tasks, Comments, Attachments,
  * Notifications & the employee portal (Phase 3) run against Django; their mock services and cases were removed.
  */

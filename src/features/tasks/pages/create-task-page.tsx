@@ -4,7 +4,7 @@ import { ArrowLeft } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { AppLayout } from "@/components/layout/app-layout";
-import { uploadTaskAttachment } from "@/api/tasks.api";
+import { taskKey, taskPath, uploadTaskAttachment } from "@/api/tasks.api";
 import { extractApiErrorMessage } from "@/infrastructure/apiClient";
 import { invalidateTaskData, useCreateTask } from "../hooks/use-tasks";
 import { TaskForm, EMPTY_TASK_FORM, applyTaskFieldErrors, toTaskPayload } from "../components/task-form";
@@ -39,19 +39,19 @@ export function CreateTaskPage() {
     const failed: string[] = [];
     for (const file of files) {
       try {
-        await uploadTaskAttachment(task.id, file);
+        await uploadTaskAttachment(taskKey(task), file);
       } catch (err) {
         const { message, fieldErrors } = extractApiErrorMessage(err, "Upload failed.");
         failed.push(`${file.name}: ${fieldErrors?.file?.join(" ") || message}`);
       }
     }
-    invalidateTaskData(queryClient, task.id);
+    invalidateTaskData(queryClient, taskKey(task));
     if (failed.length) {
       toast.warning(`Task created, but ${failed.length} of ${files.length} file${files.length === 1 ? "" : "s"} could not be uploaded. ${failed.join(" · ")}`, { duration: 12000 });
     } else {
       toast.success(files.length ? `Task created with ${files.length} attachment${files.length === 1 ? "" : "s"}.` : "Task created successfully.");
     }
-    navigate(`/tasks/${task.id}`);
+    navigate(taskPath(task) ?? "/tasks");
   };
 
   return (

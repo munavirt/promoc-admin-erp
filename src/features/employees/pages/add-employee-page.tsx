@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import { AppLayout } from "@/components/layout/app-layout";
 import { Button } from "@/components/ui/button";
@@ -8,7 +7,7 @@ import * as z from "zod";
 import {
   User, Mail, Phone, Briefcase, Building2,
   Calendar, IndianRupee, AlertCircle, ArrowLeft, UserPlus,
-  MapPin, PhoneCall, ChevronDown, Check, Copy, Hash
+  MapPin, PhoneCall, ChevronDown, Hash
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -16,6 +15,7 @@ import { createEmployee, CreateEmployeePayload } from "@/api/employees.api";
 import { toast } from "sonner";
 import { extractApiErrorMessage } from "@/infrastructure/apiClient";
 import { todayLocalISO } from "@/features/employees/lib/dates";
+import { EMPLOYEE_CODE_PATTERN, employeeProfilePath } from "@/features/employees/lib/employee-code";
 
 /* ─── Schema ─────────────────────────────────────────── */
 // Limits mirror the Django models (accounts.User, employees.Employee) and EmployeeCreateSerializer.
@@ -27,7 +27,8 @@ const schema = z.object({
   phone:            z.string().trim().max(20, "Max 20 digits")
                       .refine((v) => v === "" || /^\d+$/.test(v), "Digits only — no spaces, dashes or +")
                       .optional(),
-  employeeId:       z.string().trim().min(1, "Employee ID is required").max(20, "Max 20 characters"),
+  employeeId:       z.string().trim().min(1, "Employee ID is required").max(20, "Max 20 characters")
+                      .regex(EMPLOYEE_CODE_PATTERN, "Letters, digits, - and _ only (used in the profile URL)"),
   department:       z.string().min(1, "Department is required").max(100, "Max 100 characters"),
   designation:      z.string().trim().min(2, "Designation is required").max(100, "Max 100 characters"),
   employmentType:   z.enum(["FULL_TIME", "PART_TIME", "INTERN", "FREELANCER"]),
@@ -128,8 +129,6 @@ function LeadIcon({ children }: { children: React.ReactNode }) {
 export function AddEmployeePage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const [successData, setSuccessData] = useState<{ tempPassword?: string | null; name: string; id: string | number } | null>(null);
-  const [copied, setCopied] = useState(false);
 
   const { register, handleSubmit, formState: { errors }, setError } = useForm<FormData>({
     resolver: zodResolver(schema),
@@ -140,13 +139,18 @@ export function AddEmployeePage() {
     }
   });
 
-  // POST /api/employees/ — creates the User account (role EMPLOYEE, generated password) and the Employee record atomically.
+  // POST /api/employees/ — creates the Employee record (and its linked, login-less User row) atomically.
+  // TODO(employee-login): temporary password display / copy and employee login onboarding are a
+  // future phase. The backend no longer generates or returns any password, so creation simply
+  // confirms with a toast and opens the new profile.
   const createMutation = useMutation({
     mutationFn: createEmployee,
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ['employees'] });
-      toast.success("Employee created successfully.");
-      setSuccessData({ tempPassword: data.temporary_password, name: data.name, id: data.id });
+      toast.success("Employee created", {
+        description: `${data.name} (${data.employee_id}) has been added to the team.`,
+      });
+      navigate(data.employee_id ? employeeProfilePath(data.employee_id) : "/employees");
     },
     onError: (err: unknown) => {
       const { message, fieldErrors } = extractApiErrorMessage(err, "Failed to add employee.");
@@ -192,25 +196,6 @@ export function AddEmployeePage() {
 
   const DEPARTMENTS = ["Creative", "Accounts", "Production", "Marketing", "Engineering", "HR", "Finance", "Operations"];
 
-  const handleCopyPassword = async () => {
-    if (successData?.tempPassword) {
-      try {
-        await navigator.clipboard.writeText(successData.tempPassword);
-        setCopied(true);
-        setTimeout(() => setCopied(false), 2000);
-        toast.success("Password copied to clipboard!");
-      } catch {
-        toast.error("Could not access the clipboard — copy the password manually.");
-      }
-    }
-  };
-
-  const handleCloseSuccess = () => {
-    const id = successData?.id;
-    setSuccessData(null);
-    navigate(id !== undefined ? `/employees/${id}` : "/employees");
-  };
-
   return (
     <AppLayout>
       {/* Back nav */}
@@ -222,13 +207,13 @@ export function AddEmployeePage() {
       {/* Page Header */}
       <div className="mb-8">
         <h1 className="text-2xl font-bold tracking-tight text-foreground">Add Employee</h1>
-        <p className="mt-1 text-sm text-muted-foreground">Fill in the details to create a new employee account.</p>
+        <p className="mt-1 text-sm text-muted-foreground">Fill in the details to add a new employee record.</p>
       </div>
 
       <form onSubmit={handleSubmit(onSubmit)} className="space-y-6 pb-24">
 
         {/* Section 1 — Personal Information */}
-        <SectionCard title="Personal Information" subtitle="Basic account details for the employee.">
+        <SectionCard title="Personal Information" subtitle="Basic contact details for the employee.">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
             <Field label="Full Name" error={errors.name?.message} required>
               <div className="relative">
@@ -384,48 +369,6 @@ export function AddEmployeePage() {
           </div>
         </div>
       </form>
-
-      {/* Success Dialog */}
-      {successData && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/40 backdrop-blur-sm p-4 animate-in fade-in duration-200">
-          <div className="w-full max-w-sm rounded-[24px] bg-white p-8 shadow-2xl animate-in zoom-in-95 duration-200">
-            <div className="mx-auto mb-5 flex h-16 w-16 items-center justify-center rounded-full bg-emerald-50 text-emerald-500">
-              <Check className="h-8 w-8" />
-            </div>
-            <h2 className="text-center text-xl font-bold text-foreground mb-2">Employee Created</h2>
-            <p className="text-center text-[13px] text-muted-foreground mb-6 leading-relaxed">
-              {successData.tempPassword
-                ? <>The login account for {successData.name} has been created. This temporary password is shown only once — share it securely.</>
-                : <>The employee record was created, but the server did not return a temporary password.</>}
-            </p>
-
-            {successData.tempPassword && (
-            <div className="mb-8 overflow-hidden rounded-2xl border border-border/70 bg-secondary/30">
-              <div className="px-4 py-3 text-[11px] font-medium uppercase tracking-wider text-muted-foreground border-b border-border/70 bg-secondary/50">
-                Temporary Password
-              </div>
-              <div className="flex items-center justify-between p-2 pl-4">
-                <span className="font-mono text-lg font-bold tracking-widest text-foreground">
-                  {successData.tempPassword}
-                </span>
-                <Button 
-                  variant="ghost" 
-                  size="icon" 
-                  onClick={handleCopyPassword}
-                  className={cn("h-10 w-10 shrink-0 rounded-xl", copied ? "text-emerald-500 hover:text-emerald-600 hover:bg-emerald-50" : "text-muted-foreground hover:text-foreground")}
-                >
-                  {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
-                </Button>
-              </div>
-            </div>
-            )}
-
-            <Button onClick={handleCloseSuccess} className="w-full h-12 rounded-xl text-[14px]">
-              Done & Return
-            </Button>
-          </div>
-        </div>
-      )}
     </AppLayout>
   );
 }

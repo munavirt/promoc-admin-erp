@@ -41,6 +41,32 @@ export const PROJECT_ROLE_LABELS: Record<ProjectRole, string> = {
 export const labelFor = <K extends string>(labels: Record<K, string>, value?: string | null): string =>
   (value && (labels as Record<string, string>)[value]) || value || "—";
 
+/** Profile URL for a project: /projects/PR-2026-0001. */
+export const projectProfilePath = (code: string) => `/projects/${encodeURIComponent(code)}`;
+
+/**
+ * Link to a project from any payload: the public ID when present, else the numeric pk
+ * (the detail page loads by pk and redirects to the canonical /projects/<code> URL).
+ */
+export const projectPath = (p: { project_code?: string | null; id?: number | string | null } | null | undefined): string | null => {
+  if (!p) return null;
+  if (p.project_code) return projectProfilePath(p.project_code);
+  return p.id === null || p.id === undefined || p.id === "" ? null : `/projects/${encodeURIComponent(String(p.id))}`;
+};
+
+/** Link for a record that references a project by pk + optional code (tasks, meetings). */
+export const projectPathFromRef = (pk?: number | string | null, code?: string | null): string | null =>
+  projectPath({ id: pk ?? null, project_code: code ?? null });
+
+/**
+ * Old links carry the numeric pk (/projects/1). The API still answers GET by pk, so the page
+ * loads the project and redirects here. Returns the canonical path when a redirect is needed.
+ */
+export function canonicalProjectPath(routeParam: string | undefined, code: string | undefined | null): string | null {
+  if (!routeParam || !code) return null;
+  return routeParam === code ? null : projectProfilePath(code);
+}
+
 /** projects.api.serializers.ProjectMemberSerializer */
 export interface ProjectMemberBackend {
   /** ProjectMember PK (used for DELETE). */
@@ -49,7 +75,13 @@ export interface ProjectMemberBackend {
   employee: number | string;
   employee_name?: string;
   employee_designation?: string;
+  /** Public employee code — use it for /employees/<code> links. */
+  employee_code?: string;
+  employee_department?: string;
+  employee_email?: string;
+  employee_status?: string;
   role_in_project?: ProjectRole | string;
+  role_label?: string;
   joined_at?: string;
 }
 
@@ -70,13 +102,21 @@ export interface ClientSummary {
 
 /** projects.api.serializers.ProjectSerializer */
 export interface ProjectBackend {
+  /** Internal pk — used for foreign keys (task.project, meeting.project, ?client filters). */
   id: number | string;
+  /** Public project ID (PR-2026-0001) — used in URLs and every /api/projects/<code>/ call. */
+  project_code?: string;
   project_name: string;
   /** Client PK on the backend (object/string forms only in legacy mock data). */
   client: number | string | ClientSummary;
   client_name?: string;
+  /** Public client ID (CL-2026-0001). */
+  client_code?: string;
+  client_status?: string;
   description?: string;
   status: ProjectStatus | string;
+  /** status === CANCELLED. */
+  is_archived?: boolean;
   priority: ProjectPriority | string;
   /** DecimalField(12,2) serialized as string, or null. */
   budget: string | number | null;
@@ -85,11 +125,39 @@ export interface ProjectBackend {
   progress: number;
   created_by?: string | null;
   created_by_name?: string | null;
-  project_manager?: { id: number | string; name: string; designation: string } | null;
+  project_manager?: { id: number | string; employee_code?: string; name: string; designation: string } | null;
   members?: ProjectMember[];
   member_count?: number;
   created_at?: string;
   updated_at?: string;
+}
+
+/** GET /api/projects/<code>/ (ProjectDetailSerializer): the list payload plus counts. */
+export interface ProjectDetailBackend extends ProjectBackend {
+  project_code: string;
+  member_count?: number;
+  /** Non-cancelled work items. */
+  task_count?: number;
+  open_task_count?: number;
+  completed_task_count?: number;
+  overdue_task_count?: number;
+}
+
+/** One row of GET /api/projects/<code>/activity/ (persistent log, newest first). */
+export interface ProjectActivityEvent {
+  id: number;
+  action_type: string;
+  action_label: string;
+  description: string;
+  actor_name: string | null;
+  /** PROJECT (code), EMPLOYEE (employee code), TASK (work item pk) or "". */
+  target_type: string;
+  target_id: string;
+  metadata?: {
+    changes?: { field: string; label: string; from?: unknown; to?: unknown }[];
+    [key: string]: unknown;
+  };
+  occurred_at: string;
 }
 
 /**
@@ -120,9 +188,13 @@ export interface AssignMemberPayload {
 
 export interface ProjectListParams {
   page?: number;
+  /** Exact public ID (PR-2026-0001). */
+  project_code?: string;
   search?: string;
   status?: string;
   priority?: string;
+  /** Client pk (ProjectViewSet filterset_fields). */
+  client?: number | string;
   /** created_at | deadline | start_date | progress, "-" prefix for descending. */
   ordering?: string;
 }
@@ -130,7 +202,10 @@ export interface ProjectListParams {
 /** Subset of work_item.api.serializers.WorkItemSerializer shown on the project detail page. */
 export interface ProjectWorkItem {
   id: number | string;
+  /** Public task ID (TK-2026-0001) for /tasks/<code> links. */
+  task_code?: string;
   project: number | string;
+  project_code?: string;
   title: string;
   status: string;
   priority: string;
@@ -138,6 +213,8 @@ export interface ProjectWorkItem {
   due_date?: string | null;
   assigned_to?: number | string | null;
   assigned_to_name?: string | null;
+  assigned_to_code?: string | null;
+  assigned_to_designation?: string | null;
 }
 
 /** Client PK of a project, regardless of legacy shape. */
@@ -162,38 +239,45 @@ export const countProjects = async (
   signal?: AbortSignal,
 ): Promise<number> => (await projectsAdapter.list(params, signal)).count;
 
-/**
- * Projects of one client. There is no `?client=` filter, so this searches by the client's company name
- * (search covers client__company_name — a superset of the client's projects) and keeps exact client-id matches.
- */
+/** Every (non-archived) project of one client: GET /api/projects/?client=<pk>. */
 export const getClientProjects = async (
-  client: { id: number | string; company_name: string },
+  client: { id: number | string },
   signal?: AbortSignal,
-): Promise<ProjectBackend[]> => {
-  const candidates = await projectsAdapter.listAll({ search: client.company_name }, signal);
-  return candidates.filter((p) => projectClientId(p) === String(client.id));
-};
+): Promise<ProjectBackend[]> => projectsAdapter.listAll({ client: client.id, ordering: "-created_at" }, signal);
 
-export const getProject = (id: string | number, signal?: AbortSignal): Promise<ProjectBackend> =>
-  projectsAdapter.getById(id, signal);
+/** Public client ID for /clients/<code> links (falls back to the pk for old payloads). */
+export const projectClientCode = (p: Pick<ProjectBackend, "client"> & { client_code?: string | null }): string =>
+  p.client_code || projectClientId(p);
+
+/** GET /api/projects/<code>/ — a numeric pk also works here (GET only), for old links. */
+export const getProject = (code: string | number, signal?: AbortSignal): Promise<ProjectDetailBackend> =>
+  projectsAdapter.getById(code, signal);
 
 export const createProject = (data: ProjectWritePayload): Promise<ProjectBackend> => projectsAdapter.create(data);
 
-export const updateProject = (id: string | number, data: UpdateProjectPayload): Promise<ProjectBackend> =>
-  projectsAdapter.update(id, data);
+/** Every write and sub-resource takes the public project ID (the API rejects a pk there). */
+export const updateProject = (code: string, data: UpdateProjectPayload): Promise<ProjectBackend> =>
+  projectsAdapter.update(code, data);
 
-/** DELETE /api/projects/{id}/ — soft delete (status CANCELLED, hidden by the API). */
-export const archiveProject = (id: string | number): Promise<{ message: string }> => projectsAdapter.archive(id);
+/** DELETE /api/projects/<code>/ — soft delete (status CANCELLED, hidden from lists). */
+export const archiveProject = (code: string): Promise<{ message: string }> => projectsAdapter.archive(code);
 export const deleteProject = archiveProject;
 
-export const getProjectMembers = (id: string | number, signal?: AbortSignal): Promise<ProjectMemberBackend[]> =>
-  projectsAdapter.getMembers(id, signal);
+/** POST /api/projects/<code>/restore/ — back to the status it had before archiving. */
+export const restoreProject = (code: string): Promise<ProjectBackend> => projectsAdapter.restore(code);
 
-export const assignMember = (projectId: string | number, data: AssignMemberPayload): Promise<ProjectMemberBackend> =>
-  projectsAdapter.assignMember(projectId, data);
+export const listProjectActivity = (code: string, page = 1, signal?: AbortSignal): Promise<Paginated<ProjectActivityEvent>> =>
+  projectsAdapter.listActivity(code, page, signal);
 
-export const removeMember = (projectId: string | number, memberId: string | number): Promise<{ message: string }> =>
-  projectsAdapter.removeMember(projectId, memberId);
+export const getProjectMembers = (code: string, signal?: AbortSignal): Promise<ProjectMemberBackend[]> =>
+  projectsAdapter.getMembers(code, signal);
 
-export const getProjectWorkItems = (projectId: string | number, signal?: AbortSignal): Promise<ProjectWorkItem[]> =>
-  projectsAdapter.listWorkItems(projectId, signal);
+export const assignMember = (code: string, data: AssignMemberPayload): Promise<ProjectMemberBackend> =>
+  projectsAdapter.assignMember(code, data);
+
+export const removeMember = (code: string, memberId: string | number): Promise<{ message: string }> =>
+  projectsAdapter.removeMember(code, memberId);
+
+/** GET /api/work-items/?project__project_code=<code> — filtered by the backend. */
+export const getProjectWorkItems = (code: string, signal?: AbortSignal): Promise<ProjectWorkItem[]> =>
+  projectsAdapter.listWorkItems(code, signal);

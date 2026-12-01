@@ -8,8 +8,7 @@ import {
 import { onSessionExpired, toApiError } from "@/infrastructure/apiClient";
 import { tokenStorage } from "@/infrastructure/tokenStorage";
 import { mockWorkspaceService } from "@/services/mock/mock-workspace.service";
-
-export type MeetingType = "Internal" | "Client" | "Review";
+import { dropBrowserPushSubscription } from "@/features/notifications/lib/web-push";
 
 export interface StoreState {
   currentUser: UserProfile | null;
@@ -34,13 +33,10 @@ export interface StoreState {
   }) => Promise<UserProfile>;
   logout: () => Promise<void>;
 
-  meetings: ReturnType<typeof mockWorkspaceService.getMeetings>;
   files: ReturnType<typeof mockWorkspaceService.getFiles>;
   activities: ReturnType<typeof mockWorkspaceService.getActivities>;
 
   refreshWorkspace: () => void;
-  addMeeting: (meeting: any) => void;
-  removeMeeting: (id: string) => void;
   addFiles: (items: any[]) => void;
   removeFile: (id: string) => void;
   resetAllDemoData: () => Promise<void>;
@@ -145,6 +141,8 @@ export const useStore = create<StoreState>((set, get) => ({
     // so the UI can switch to signed-out immediately (callers navigate to /login right away).
     const pending = logoutApi();
     set({ ...SIGNED_OUT, sessionExpired: false });
+    // Shared browsers: stop pushes for the account that just signed out.
+    void dropBrowserPushSubscription();
     try {
       await pending;
     } catch {
@@ -152,27 +150,16 @@ export const useStore = create<StoreState>((set, get) => ({
     }
   },
 
-  // Workspace collections persisted in centralized mock DB (promocraft_erp_mock_db_v1)
-  meetings: mockWorkspaceService.getMeetings(),
+  // Workspace collections persisted in centralized mock DB (promocraft_erp_mock_db_v1).
+  // Meetings are NOT here: they live on the backend (/api/meetings/, see src/api/meetings.api.ts).
   files: mockWorkspaceService.getFiles(),
   activities: mockWorkspaceService.getActivities(),
 
   refreshWorkspace: () => {
     set({
-      meetings: mockWorkspaceService.getMeetings(),
       files: mockWorkspaceService.getFiles(),
       activities: mockWorkspaceService.getActivities(),
     });
-  },
-
-  addMeeting: (meeting) => {
-    mockWorkspaceService.addMeeting(meeting);
-    set({ meetings: mockWorkspaceService.getMeetings() });
-  },
-
-  removeMeeting: (id) => {
-    mockWorkspaceService.removeMeeting(id);
-    set({ meetings: mockWorkspaceService.getMeetings() });
   },
 
   addFiles: (items) => {
@@ -189,7 +176,6 @@ export const useStore = create<StoreState>((set, get) => ({
     // Resets only the mock workspace data of modules not yet on the backend.
     mockWorkspaceService.resetAllDemoData();
     set({
-      meetings: mockWorkspaceService.getMeetings(),
       files: mockWorkspaceService.getFiles(),
       activities: mockWorkspaceService.getActivities(),
     });

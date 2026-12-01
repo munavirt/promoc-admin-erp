@@ -40,15 +40,22 @@ export interface TaskAttachment {
 
 /** work_item.api.serializers.WorkItemSerializer */
 export interface TaskBackend {
+  /** Internal pk — used for foreign keys and notification references. */
   id: number | string;
+  /** Public task ID (TK-2026-0001) — used in URLs and every /api/work-items/<code>/ call. */
+  task_code?: string;
   project: number | string;
   project_name?: string;
+  /** Public project ID (PR-2026-0001) for /projects/<code> links. */
+  project_code?: string;
   title: string;
   description: string;
   /** Employee PK or null. */
   assigned_to: number | string | null;
   assigned_to_name?: string | null;
   assigned_to_designation?: string | null;
+  /** Public employee code of the assignee — use it for /employees/<code> links. */
+  assigned_to_code?: string | null;
   created_by?: string | null;
   created_by_name?: string | null;
   priority: TaskPriority | string;
@@ -87,6 +94,8 @@ export type UpdateTaskPayload = Partial<TaskWritePayload>;
 
 export interface TaskListParams {
   page?: number;
+  /** Exact public ID (TK-2026-0001). */
+  task_code?: string;
   search?: string;
   status?: string;
   priority?: string;
@@ -95,6 +104,56 @@ export interface TaskListParams {
   /** due_date | priority | created_at | progress, "-" for descending. */
   ordering?: string;
   include_cancelled?: boolean;
+}
+
+/* ─── Public task ID & links ───────────────────────── */
+
+/** Admin task page: /tasks/TK-2026-0001. */
+export const taskProfilePath = (code: string) => `/tasks/${encodeURIComponent(code)}`;
+
+/** Identifier to use in API calls and URLs: the public ID, else the pk (GET-only fallback on the backend). */
+export const taskKey = (t: { task_code?: string | null; id?: number | string | null }): string =>
+  t.task_code || String(t.id ?? "");
+
+/** Link to a task from any payload (falls back to the pk, which the page redirects). */
+export const taskPath = (t: { task_code?: string | null; id?: number | string | null } | null | undefined): string | null => {
+  if (!t) return null;
+  const key = taskKey(t);
+  return key ? taskProfilePath(key) : null;
+};
+
+/** Employee portal: tasks open in the drawer on /tasks?task=<code>. */
+export const employeeTaskPath = (t: { task_code?: string | null; id?: number | string | null }): string =>
+  `/tasks?task=${encodeURIComponent(taskKey(t))}`;
+
+/**
+ * Old links carry the numeric pk (/tasks/1). The API still answers GET by pk, so the page
+ * loads the task and redirects here. Returns the canonical path when a redirect is needed.
+ */
+export function canonicalTaskPath(routeParam: string | undefined, code: string | undefined | null): string | null {
+  if (!routeParam || !code) return null;
+  return routeParam === code ? null : taskProfilePath(code);
+}
+
+/** Matches a public task ID or a legacy numeric id (for links stored before task IDs). */
+export const TASK_REF_RE = /^(TK-\d{4}-\d{4,}|\d+)$/;
+
+/** One row of GET /api/work-items/<code>/activity/ (shared project activity log, newest first). */
+export interface TaskActivityEvent {
+  id: number;
+  action_type: string;
+  action_label: string;
+  description: string;
+  actor_name: string | null;
+  target_type: string;
+  target_id: string;
+  metadata?: {
+    changes?: { field: string; label: string; from?: unknown; to?: unknown }[];
+    from?: string;
+    to?: string;
+    [key: string]: unknown;
+  };
+  occurred_at: string;
 }
 
 export const labelForTaskStatus = (s?: string | null) => (s && (TASK_STATUS_LABELS as Record<string, string>)[s]) || s || "—";
@@ -153,7 +212,11 @@ export const getTasks = (signal?: AbortSignal): Promise<TaskBackend[]> => tasksA
 export const countTasks = async (params: Omit<TaskListParams, "page" | "ordering"> = {}, signal?: AbortSignal): Promise<number> =>
   (await tasksAdapter.list(params, signal)).count;
 
+/** GET by public ID; a numeric pk also works here (GET only) for old links. Every other call needs the code. */
 export const getTask = (id: string | number, signal?: AbortSignal): Promise<TaskBackend> => tasksAdapter.getById(id, signal);
+
+export const listTaskActivity = (code: string, page = 1, signal?: AbortSignal): Promise<Paginated<TaskActivityEvent>> =>
+  tasksAdapter.listActivity(code, page, signal);
 
 export const createTask = (data: TaskWritePayload) => tasksAdapter.create(data);
 

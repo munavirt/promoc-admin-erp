@@ -30,10 +30,10 @@ export default function LoginPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const queryClient = useQueryClient();
+  const from = (location.state as { from?: string } | null)?.from;
+  // Internal paths only (set by ProtectedRoute); never "//host" or the login page itself.
   const redirectTo =
-    (location.state as { from?: string } | null)?.from && (location.state as { from: string }).from !== "/login"
-      ? (location.state as { from: string }).from
-      : "/";
+    typeof from === "string" && from.startsWith("/") && !from.startsWith("//") && !from.startsWith("/login") ? from : "/";
 
   useEffect(() => {
     if (!isHydrating && isAuthenticated) {

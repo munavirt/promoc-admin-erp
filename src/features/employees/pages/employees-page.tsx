@@ -24,6 +24,7 @@ import { extractApiErrorMessage } from "@/infrastructure/apiClient";
 import { EmployeeLifecycleDialog } from "@/features/employees/components/employee-lifecycle-dialog";
 import { downloadEmployeesCsv } from "@/features/employees/lib/export-employees";
 import { toast } from "sonner";
+import { employeeProfilePath } from "@/features/employees/lib/employee-code";
 
 /* ─── Helpers ────────────────────────────────────────── */
 const STATUS_STYLES: Record<string, { dot: string; label: string; bg: string; text: string }> = {
@@ -233,7 +234,7 @@ export function EmployeesPage() {
   }, [allEmployeesQuery.data]);
 
   const terminateMutation = useMutation({
-    mutationFn: (employee: EmployeeBackend) => terminateEmployee(employee.id),
+    mutationFn: (employee: EmployeeBackend) => terminateEmployee(employee.employee_id),
     onSuccess: (res, employee) => {
       queryClient.invalidateQueries({ queryKey: ["employees"] });
       queryClient.invalidateQueries({ queryKey: ["employee", String(employee.id)] });
@@ -280,7 +281,7 @@ export function EmployeesPage() {
               {getInitials(name)}
             </div>
             <div>
-              <Link to={`/employees/${e.id}`} className="text-[13px] font-semibold text-foreground hover:text-primary transition-colors">
+              <Link to={employeeProfilePath(e.employee_id)} className="text-[13px] font-semibold text-foreground hover:text-primary transition-colors">
                 {name}
               </Link>
               <div className="text-[11px] text-muted-foreground font-mono mt-0.5">{e.employee_id}</div>
@@ -331,8 +332,8 @@ export function EmployeesPage() {
         const e = row.original;
         return (
           <ActionDropdown
-            onView={() => navigate(`/employees/${e.id}`)}
-            onEdit={() => navigate(`/employees/${e.id}/edit`)}
+            onView={() => navigate(employeeProfilePath(e.employee_id))}
+            onEdit={() => navigate(`${employeeProfilePath(e.employee_id)}/edit`)}
             // Backend DELETE is a soft delete (terminate). Hidden once already terminated.
             onDelete={e.status !== "TERMINATED" ? () => setPendingTerminate(e) : undefined}
             deleteLabel="Terminate"

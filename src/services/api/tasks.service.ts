@@ -5,11 +5,14 @@
  *   GET    /work-items/                     ?page, search (title, description, project__project_name, assigned_to__user__name),
  *                                           status, priority, project, assigned_to, ordering (due_date, priority, created_at, progress),
  *                                           include_cancelled  — CANCELLED excluded from lists by default
- *   POST   /work-items/                     WorkItemCreateSerializer → response has NO id (see `create`)
+ *   POST   /work-items/                     WorkItemCreateSerializer → full WorkItemSerializer (id, task_code)
+ * Tasks are addressed by their public ID ({id} below = TK-2026-0001); a numeric pk is accepted by GET detail only.
  *   GET    /work-items/{id}/                WorkItemSerializer (nested comments + attachments)
- *   PATCH  /work-items/{id}/                WorkItemCreateSerializer fields → response has NO id / nested data
+ *   PATCH  /work-items/{id}/                WorkItemCreateSerializer fields → full WorkItemSerializer
+ *   GET    /work-items/{id}/activity/       paginated task timeline (rows of the project activity log)
  *   DELETE /work-items/{id}/                soft: status=CANCELLED → { message }
- *   PATCH  /work-items/{id}/update_status/  { status }   (sets started_at / completed_at, progress 100 on COMPLETED)
+ *   PATCH  /work-items/{id}/update_status/  { status }   (sets started_at / completed_at, progress 100 on COMPLETED;
+ *                                           400 for CANCELLED or for an archived task; same status = no-op)
  *   PATCH  /work-items/{id}/update_progress/{ progress } (100 → COMPLETED)
  *   PATCH  /work-items/{id}/assign_employee/{ assigned_to } (admin only)
  *   GET/POST /work-items/{id}/comments/     POST { comment } → { message }
@@ -19,6 +22,7 @@
  */
 import type { AxiosProgressEvent } from "axios";
 import type {
+  TaskActivityEvent,
   TaskAttachment,
   TaskBackend,
   TaskComment,
@@ -119,6 +123,16 @@ export const tasksService = {
   async archive(id: string | number): Promise<{ message: string }> {
     const { data } = await apiClient.delete<{ message: string }>(detailUrl(id));
     return data;
+  },
+
+  async listActivity(code: string, page = 1, signal?: AbortSignal): Promise<Paginated<TaskActivityEvent>> {
+    const { data } = await apiClient.get<Paginated<TaskActivityEvent> | TaskActivityEvent[]>(`${detailUrl(code)}activity/`, {
+      params: cleanParams({ page }),
+      signal,
+    });
+    if (isPaginated<TaskActivityEvent>(data)) return data;
+    const list = Array.isArray(data) ? data : [];
+    return { count: list.length, next: null, previous: null, results: list };
   },
 
   async updateStatus(id: string | number, status: string): Promise<TaskBackend> {

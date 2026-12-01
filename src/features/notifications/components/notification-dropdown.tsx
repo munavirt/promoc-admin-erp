@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { AlertCircle, CheckCheck, Loader2 } from "lucide-react";
 import { extractApiErrorMessage } from "@/infrastructure/apiClient";
 import { useMarkAllNotificationsRead, useNotificationCount, useRecentNotifications } from "../hooks/use-notifications";
+import { PushToggle } from "./push-toggle";
 
 interface NotificationDropdownProps {
   onClose: () => void;
@@ -59,6 +60,8 @@ export function NotificationDropdown({ onClose }: NotificationDropdownProps) {
         )}
       </div>
       
+      <PushToggle compact className="border-t border-border/50 px-4 py-3" />
+
       <div className="p-3 border-t border-border/50">
         <Button
           variant="ghost"

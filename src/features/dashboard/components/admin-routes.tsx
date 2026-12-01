@@ -17,8 +17,9 @@ import { AddEmployeePage } from '../../employees/pages/add-employee-page'
 import { EditEmployeePage } from '../../employees/pages/edit-employee-page'
 import EmployeeDetailPage from '../../../pages/EmployeeDetail'
 import MeetingsPage from '../../../pages/Meetings'
-import SettingsPage from '../../../pages/Settings'
+import MeetingDetailPage from '../../../pages/MeetingDetail'
 import { NotificationsPage } from '../../notifications/pages/notifications-page'
+import { NotificationOpenPage } from '../../notifications/pages/notification-open-page'
 import { FinanceOverviewPage } from '../../../modules/finance/pages/finance-overview-page'
 import { IncomePage } from '../../../modules/finance/pages/income-page'
 import { IncomeFormPage } from '../../../modules/finance/pages/income-form-page'
@@ -55,9 +56,10 @@ export function AdminRoutes() {
       <Route path="/employees/:employeeId" element={<EmployeeDetailPage />} />
       <Route path="/employees/:employeeId/edit" element={<EditEmployeePage />} />
       <Route path="/meetings" element={<MeetingsPage />} />
+      <Route path="/meetings/:meetingId" element={<MeetingDetailPage />} />
       <Route path="/reports" element={<Navigate to="/finance/reports" replace />} />
-      <Route path="/settings" element={<SettingsPage />} />
       <Route path="/notifications" element={<NotificationsPage />} />
+      <Route path="/notifications/:notificationId/open" element={<NotificationOpenPage />} />
       <Route path="/finance" element={<FinanceOverviewPage />} />
       <Route path="/finance/income" element={<IncomePage />} />
       <Route path="/finance/income/new" element={<IncomeFormPage />} />

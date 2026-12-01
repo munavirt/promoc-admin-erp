@@ -72,7 +72,7 @@ export function EmployeeProjectsPage() {
           )}
 
           {filteredProjects.map((project) => (
-            <Link key={project.id} to={`/projects/${project.id}`} className="group block">
+            <Link key={project.id} to={`/projects/${encodeURIComponent(String(project.project_code ?? project.id))}`} className="group block">
               <div className="rounded-2xl border border-border/70 bg-white p-6 shadow-sm hover:shadow-md hover:border-border transition-all flex flex-col h-full relative overflow-hidden">
                 <div className="flex items-start justify-between mb-5">
                   <div className="flex flex-col gap-1.5 min-w-0 pr-4">

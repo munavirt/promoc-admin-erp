@@ -18,6 +18,7 @@ import {
   listProjects,
   labelFor,
   projectClientName,
+  projectPath,
   PROJECT_PRIORITY_LABELS,
   PROJECT_STATUS_LABELS,
   SELECTABLE_PROJECT_STATUSES,
@@ -121,10 +122,13 @@ export function ProjectsPage() {
         const p = row.original;
         return (
           <div className="min-w-[180px]">
-            <Link to={`/projects/${p.id}`} className="font-medium text-foreground hover:underline">
+            <Link to={projectPath(p) ?? "/projects"} className="font-medium text-foreground hover:underline">
               {p.project_name}
             </Link>
-            <div className="text-xs text-muted-foreground mt-0.5">{projectClientName(p)}</div>
+            <div className="text-xs text-muted-foreground mt-0.5">
+              {p.project_code && <span className="font-mono mr-1.5">{p.project_code}</span>}
+              {projectClientName(p)}
+            </div>
           </div>
         );
       },
@@ -221,9 +225,9 @@ export function ProjectsPage() {
         const p = row.original;
         return (
           <ActionDropdown
-            onView={() => navigate(`/projects/${p.id}`)}
-            onEdit={() => navigate(`/projects/${p.id}/edit`)}
-            onDelete={() => setProjectToArchive(p)}
+            onView={() => navigate(projectPath(p) ?? "/projects")}
+            onEdit={() => navigate(`${projectPath(p)}/edit`)}
+            onDelete={p.status === "CANCELLED" ? undefined : () => setProjectToArchive(p)}
             deleteLabel="Archive"
             deleteIcon={<Archive className="mr-2 h-4 w-4" />}
           />
@@ -269,6 +273,7 @@ export function ProjectsPage() {
           <select aria-label="Filter by status" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className={selectClass}>
             <option value="">All statuses</option>
             {SELECTABLE_PROJECT_STATUSES.map((s) => <option key={s} value={s}>{PROJECT_STATUS_LABELS[s]}</option>)}
+            <option value="CANCELLED">Archived</option>
           </select>
           <select aria-label="Filter by priority" value={priorityFilter} onChange={(e) => setPriorityFilter(e.target.value)} className={selectClass}>
             <option value="">All priorities</option>
@@ -370,8 +375,8 @@ export function ProjectsPage() {
         title={`Archive ${projectToArchive?.project_name ?? "project"}?`}
         description={
           <>
-            <p>The project is not permanently deleted. Its status is set to <strong>Cancelled</strong>, and the API then hides it from project lists, the project page and the employee portal.</p>
-            <p>Its team memberships and work items stay in the database. This app cannot restore archived projects.</p>
+            <p>The project is not permanently deleted. Its status is set to <strong>Cancelled</strong>: it leaves the default project list and the employee portal.</p>
+            <p>Its team memberships, tasks and activity are kept. Find it with the <strong>Archived</strong> status filter and restore it from its project page.</p>
           </>
         }
         confirmLabel="Archive"
@@ -379,7 +384,7 @@ export function ProjectsPage() {
         pending={archiveMutation.isPending}
         onConfirm={() =>
           projectToArchive &&
-          archiveMutation.mutate(projectToArchive.id, { onSettled: () => setProjectToArchive(null) })
+          archiveMutation.mutate(projectToArchive.project_code ?? String(projectToArchive.id), { onSettled: () => setProjectToArchive(null) })
         }
         onCancel={() => setProjectToArchive(null)}
       />

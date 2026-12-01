@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useReducer } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
   AlertCircle,
@@ -14,42 +14,57 @@ import {
 } from "lucide-react";
 import { AppLayout } from "@/components/layout/app-layout";
 import { PageHeader } from "@/components/shared/page-header";
+import { SegmentedControl } from "@/components/shared/segmented-control";
 import { StatStrip } from "@/components/shared/stat-strip";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { extractApiErrorMessage } from "@/infrastructure/apiClient";
 import { FinanceGuard } from "../components/finance-guard";
-import { IncomeVsExpensesChart, type PerformancePeriod } from "../components/income-vs-expenses-chart";
+import { IncomeVsExpensesChart } from "../components/income-vs-expenses-chart";
 import { MoneyDisplay } from "../components/money-display";
-import { useOverviewSummary, useOverviewTrends, useRecentTransactions } from "../hooks/use-finance-workspace";
-import type { OverviewQuery } from "../types/api-contracts";
+import {
+  useOverviewSummary,
+  useOverviewTransactions,
+  useOverviewTrends,
+  useRecentTransactions,
+} from "../hooks/use-finance-workspace";
 import type { MonthlyPerformancePoint } from "../types/finance.types";
 import { formatFinanceDate } from "../utils/formatters";
+import { buildHistogram } from "../utils/overview-chart-data";
+import {
+  OVERVIEW_PERIOD_CAPTION,
+  OVERVIEW_PERIOD_OPTIONS,
+  initialOverviewControls,
+  overviewControlsReducer,
+  overviewPeriodQuery,
+  trendBucketLabel,
+  type OverviewPeriodKey,
+} from "../utils/overview-period";
 
-/** All figures come from Django (FinanceOverviewService) — nothing is computed from local records. */
-const SUMMARY_QUERY: OverviewQuery = { period: "this_year" };
-const CHART_QUERIES: Record<PerformancePeriod, OverviewQuery> = {
-  last_6_months: { period: "6m", grouping: "month" },
-  last_12_months: { period: "1y", grouping: "month" },
-};
-
-function monthLabel(key: string) {
-  const m = /^(\d{4})-(\d{2})/.exec(key);
-  if (!m) return key;
-  return new Date(Number(m[1]), Number(m[2]) - 1, 1).toLocaleDateString("en-IN", { month: "short", year: "2-digit" });
-}
-
+/**
+ * All figures come from Django (FinanceOverviewService); nothing is computed from local records.
+ * One selected period drives every request: the backend resolves the period code to the same
+ * inclusive date window for the summary, trends and recent transactions, and the histogram
+ * lists records for the trends response's own period_start/period_end.
+ */
 function OverviewContent() {
   const navigate = useNavigate();
-  const [graphPeriod, setGraphPeriod] = useState<PerformancePeriod>("last_6_months");
+  // Period and chart type change independently: switching one never resets the other.
+  const [controls, dispatch] = useReducer(overviewControlsReducer, initialOverviewControls);
+  const { period, chartType } = controls;
+  const periodQuery = useMemo(() => overviewPeriodQuery(period), [period]);
+  const caption = OVERVIEW_PERIOD_CAPTION[period];
 
-  // GET /api/finance/overview/?period=this_year
-  const summaryQ = useOverviewSummary(SUMMARY_QUERY);
-  // GET /api/finance/overview/trends/?period=6m|1y&grouping=month
-  const trendsQ = useOverviewTrends(CHART_QUERIES[graphPeriod]);
-  // GET /api/finance/overview/recent-transactions/?limit=8
-  const recentQ = useRecentTransactions(8);
-  const s = summaryQ.data;
+  // GET /api/finance/overview/?period=<code>
+  const summaryQ = useOverviewSummary(periodQuery);
+  // GET /api/finance/overview/trends/?period=<code>
+  const trendsQ = useOverviewTrends(periodQuery);
+  // GET /api/finance/overview/recent-transactions/?limit=8&period=<code>
+  const recentQ = useRecentTransactions(8, undefined, true, periodQuery.period);
+  // Never show the previous period's figures while the new period loads.
+  const summaryLoading = summaryQ.isLoading || summaryQ.isPlaceholderData;
+  const trendsLoading = trendsQ.isLoading || trendsQ.isPlaceholderData;
+  const s = summaryLoading ? undefined : summaryQ.data;
 
   // Map backend buckets onto the existing chart. Backend income already includes payment-generated income;
   // it is not split, so the whole amount is shown as income.
@@ -57,7 +72,7 @@ function OverviewContent() {
     () =>
       (trendsQ.data?.results ?? []).map((p) => ({
         monthKey: p.period,
-        monthLabel: monthLabel(p.period),
+        monthLabel: trendBucketLabel(p.period, trendsQ.data?.grouping ?? "month"),
         manualIncome: Number(p.income),
         invoicePayments: 0,
         totalIncome: Number(p.income),
@@ -65,6 +80,20 @@ function OverviewContent() {
         netCashMovement: Number(p.net_cash_flow),
       })),
     [trendsQ.data],
+  );
+
+  // Histogram: individual records for the exact range the trends response covers
+  // (GET /api/finance/income/ and /expenses/ ?start_date&end_date), fetched only when shown.
+  const trendRange = trendsQ.data && !trendsQ.isPlaceholderData
+    ? { start_date: trendsQ.data.period_start, end_date: trendsQ.data.period_end }
+    : null;
+  const transactionsQ = useOverviewTransactions(trendRange, chartType === "histogram");
+  const histogram = useMemo(
+    () =>
+      transactionsQ.data
+        ? buildHistogram(transactionsQ.data.incomeAmounts, transactionsQ.data.expenseAmounts)
+        : null,
+    [transactionsQ.data],
   );
 
   const money = (v?: string) => (v === undefined ? "—" : <MoneyDisplay amount={Number(v)} />);
@@ -75,8 +104,25 @@ function OverviewContent() {
       <PageHeader
         eyebrow="Finance"
         title="Finance overview"
-        description="Where the agency's cash came from and where it went — this calendar year."
+        description="Where the agency's cash came from and where it went, for the selected period."
       />
+
+      {/* Financial snapshot header: the one period selector for the whole page */}
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div className="min-w-0">
+          <h2 className="text-[15px] font-semibold text-foreground">Financial snapshot</h2>
+          <p className="mt-0.5 text-[12px] text-muted-foreground">
+            {caption}
+            {s ? ` · ${formatFinanceDate(s.period_start)} – ${formatFinanceDate(s.period_end)}` : ""} · cash basis
+          </p>
+        </div>
+        <SegmentedControl<OverviewPeriodKey>
+          aria-label="Reporting period"
+          value={period}
+          onChange={(next) => dispatch({ type: "period", period: next })}
+          options={[...OVERVIEW_PERIOD_OPTIONS]}
+        />
+      </div>
 
       {summaryQ.isError && (
         <div role="alert" className="flex flex-wrap items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-[13px] text-red-700">
@@ -87,7 +133,7 @@ function OverviewContent() {
       )}
 
       <StatStrip
-        loading={summaryQ.isLoading}
+        loading={summaryLoading}
         className="mb-0"
         items={[
           {
@@ -100,7 +146,7 @@ function OverviewContent() {
           {
             label: "Income received",
             value: money(s?.total_income),
-            hint: s ? `${s.income_transaction_count} record${s.income_transaction_count === 1 ? "" : "s"} this year` : "This year",
+            hint: s ? `${s.income_transaction_count} record${s.income_transaction_count === 1 ? "" : "s"} · ${caption.toLowerCase()}` : caption,
             icon: TrendingUp,
             tone: "mint",
             onClick: () => navigate("/finance/income"),
@@ -108,7 +154,7 @@ function OverviewContent() {
           {
             label: "Expenses paid",
             value: money(s?.total_expenses),
-            hint: s ? `${s.expense_transaction_count} record${s.expense_transaction_count === 1 ? "" : "s"} this year` : "This year",
+            hint: s ? `${s.expense_transaction_count} record${s.expense_transaction_count === 1 ? "" : "s"} · ${caption.toLowerCase()}` : caption,
             icon: TrendingDown,
             tone: "peach",
             onClick: () => navigate("/finance/expenses"),
@@ -132,7 +178,19 @@ function OverviewContent() {
           <Button size="sm" variant="outline" className="mt-1 h-8 gap-1.5 text-xs" onClick={() => void trendsQ.refetch()}><RefreshCcw className="h-3.5 w-3.5" /> Retry</Button>
         </div>
       ) : (
-        <IncomeVsExpensesChart data={chartPoints} period={graphPeriod} onPeriodChange={setGraphPeriod} isLoading={trendsQ.isLoading} />
+        <IncomeVsExpensesChart
+          data={chartPoints}
+          isLoading={trendsLoading}
+          chartType={chartType}
+          onChartTypeChange={(next) => dispatch({ type: "chartType", chartType: next })}
+          histogram={{
+            data: histogram,
+            isLoading: trendRange === null || transactionsQ.isLoading,
+            errorMessage: transactionsQ.isError ? extractApiErrorMessage(transactionsQ.error).message : null,
+            onRetry: () => void transactionsQ.refetch(),
+            truncated: transactionsQ.data?.truncated ?? false,
+          }}
+        />
       )}
 
       {/* Recent Financial Activity */}
@@ -140,7 +198,7 @@ function OverviewContent() {
         <div className="flex items-center justify-between gap-3 px-6 py-4 border-b border-border/60">
           <div>
             <h2 className="text-[15px] font-semibold text-foreground">Recent Financial Activity</h2>
-            <p className="text-[12px] text-muted-foreground mt-0.5">Latest recorded income and agency expenses</p>
+            <p className="text-[12px] text-muted-foreground mt-0.5">Latest income and agency expenses · {caption.toLowerCase()}</p>
           </div>
           <Button asChild variant="ghost" size="sm" className="h-8 gap-1.5 rounded-lg text-[13px] font-medium text-primary hover:text-primary">
             <Link to="/finance/income">
@@ -176,8 +234,8 @@ function OverviewContent() {
               <div className="flex h-11 w-11 items-center justify-center rounded-full bg-secondary">
                 <IndianRupee className="h-5 w-5 text-muted-foreground" />
               </div>
-              <p className="text-[14px] font-medium text-foreground">No financial activity recorded yet</p>
-              <p className="text-[12px] text-muted-foreground">Income and expenses will appear here once they are recorded.</p>
+              <p className="text-[14px] font-medium text-foreground">No financial activity for this period</p>
+              <p className="text-[12px] text-muted-foreground">Income and expenses dated in this period will appear here once they are recorded.</p>
             </div>
           </div>
         ) : (

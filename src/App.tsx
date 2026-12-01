@@ -14,6 +14,8 @@ import { removeLegacyFinanceStorage } from './modules/finance/utils/legacy-stora
 // Phase 4: finance is served by Django only; drop the old browser demo ledger once per page load.
 removeLegacyFinanceStorage();
 import { EmployeeRoutes } from './features/dashboard/components/employee-routes';
+import { WebPushBridge } from './features/notifications/hooks/use-web-push';
+import { MeetingDayBridge } from './features/meetings/hooks/use-meeting-day-check';
 
 function FullScreenMessage({ children }: { children: React.ReactNode }) {
   return (
@@ -62,7 +64,8 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
   }
 
   if (!isAuthenticated && location.pathname !== '/login') {
-    return <Navigate to="/login" replace state={{ from: location.pathname }} />;
+    // Keep the full path (e.g. /notifications/12/open from a browser push) to return after login.
+    return <Navigate to="/login" replace state={{ from: `${location.pathname}${location.search}` }} />;
   }
 
   if (isAuthenticated && location.pathname === '/login') {
@@ -86,8 +89,8 @@ function RoleRoutes() {
   const { currentUser, logout } = useStore();
   const role = String(currentUser?.role || '').toUpperCase();
 
-  if (role === 'ADMIN') return <AdminRoutes />;
-  if (role === 'EMPLOYEE') return <EmployeeRoutes />;
+  if (role === 'ADMIN') return <><WebPushBridge /><MeetingDayBridge /><AdminRoutes /></>;
+  if (role === 'EMPLOYEE') return <><WebPushBridge /><MeetingDayBridge /><EmployeeRoutes /></>;
 
   // CLIENT (or any unrecognised role) has no portal in this app — never fall back to the admin UI.
   return (

@@ -5,7 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { AppLayout } from "@/components/layout/app-layout";
 import { Button } from "@/components/ui/button";
-import { getClient, updateClient, type ClientBackend, type ClientWritePayload } from "@/api/clients.api";
+import { clientProfilePath, getClient, updateClient, type ClientBackend, type ClientWritePayload } from "@/api/clients.api";
 import { extractApiErrorMessage } from "@/infrastructure/apiClient";
 import { ClientForm, toClientPayload, type ClientFormValues } from "../components/client-form";
 
@@ -48,23 +48,18 @@ export function EditClientPage() {
     });
     if (Object.keys(payload).length === 0) {
       toast("No changes to save.");
-      navigate(`/clients/${client.id}`);
+      navigate(clientProfilePath(client.client_code));
       return;
     }
-    await updateMutation.mutateAsync({ id: client.id, data: payload });
+    await updateMutation.mutateAsync({ id: client.client_code, data: payload });
     queryClient.invalidateQueries({ queryKey: ["clients"] });
-    queryClient.invalidateQueries({ queryKey: ["client", String(client.id)] });
+    // Profile, counts and activity of this client (keyed by client ID).
+    queryClient.invalidateQueries({ queryKey: ["client"] });
     // Project lists show client_name; the project client picker lists active clients.
     queryClient.invalidateQueries({ queryKey: ["projects"] });
     queryClient.invalidateQueries({ queryKey: ["project"] });
-    if (payload.status === "INACTIVE") {
-      toast.success(`${client.company_name} was deactivated and is now hidden by the API.`);
-      queryClient.removeQueries({ queryKey: ["client", String(client.id)] });
-      navigate("/clients");
-    } else {
-      toast.success("Client updated successfully.");
-      navigate(`/clients/${client.id}`);
-    }
+    toast.success(payload.status === "INACTIVE" ? `${client.company_name} was deactivated.` : "Client updated successfully.");
+    navigate(clientProfilePath(client.client_code));
   };
 
   if (isLoading) {
@@ -104,7 +99,7 @@ export function EditClientPage() {
 
   return (
     <AppLayout>
-      <Link to={`/clients/${client.id}`} className="inline-flex items-center gap-1.5 text-[13px] font-medium text-muted-foreground hover:text-foreground transition-colors mb-6">
+      <Link to={clientProfilePath(client.client_code)} className="inline-flex items-center gap-1.5 text-[13px] font-medium text-muted-foreground hover:text-foreground transition-colors mb-6">
         <ArrowLeft className="h-4 w-4" /> Back to Client Profile
       </Link>
 
@@ -119,7 +114,7 @@ export function EditClientPage() {
         createdByName={client.created_by_name || ""}
         submitLabel="Save Changes"
         isPending={updateMutation.isPending}
-        onCancel={() => navigate(`/clients/${client.id}`)}
+        onCancel={() => navigate(clientProfilePath(client.client_code))}
         onSubmit={handleSubmit}
       />
     </AppLayout>

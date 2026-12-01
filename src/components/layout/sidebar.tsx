@@ -3,9 +3,7 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   ChevronRight,
-  CircleUserRound,
   LogOut,
-  Settings,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -339,15 +337,6 @@ function RailAccount() {
           <p className="eyebrow mt-1.5 !text-primary">{currentUser?.role || "ADMIN"}</p>
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
-        <DropdownMenuItem className="cursor-pointer text-[13px]" onClick={() => navigate("/settings?tab=account")}>
-          <CircleUserRound className="mr-2 h-4 w-4 text-muted-foreground" />
-          Account settings
-        </DropdownMenuItem>
-        <DropdownMenuItem className="cursor-pointer text-[13px]" onClick={() => navigate("/settings")}>
-          <Settings className="mr-2 h-4 w-4 text-muted-foreground" />
-          Agency settings
-        </DropdownMenuItem>
-        <DropdownMenuSeparator />
         <DropdownMenuItem className="cursor-pointer text-[13px] text-negative focus:bg-negative-soft focus:text-negative" onClick={handleLogout}>
           <LogOut className="mr-2 h-4 w-4" />
           Log out
@@ -419,7 +408,7 @@ export function Sidebar() {
               ))}
             </nav>
 
-            {/* System shortcuts (Notifications, Settings) sit at the bottom, next to the account avatar. */}
+            {/* System shortcuts (Notifications) sit at the bottom, next to the account avatar. */}
             <div className="flex shrink-0 flex-col items-center gap-1.5">
               {bottomItems.length > 0 && <span className="my-1 h-px w-6 rounded-full bg-white/25" aria-hidden />}
               {bottomItems.map((item) => (

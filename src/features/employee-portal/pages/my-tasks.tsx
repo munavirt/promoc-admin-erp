@@ -2,7 +2,7 @@ import { useState, useMemo } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { getMeTasks } from "@/api/me.api";
-import { labelForTaskStatus, type TaskBackend } from "@/api/tasks.api";
+import { labelForTaskStatus, taskKey, type TaskBackend } from "@/api/tasks.api";
 import { useTask, useUpdateTaskStatus } from "@/features/tasks/hooks/use-tasks";
 import { TaskComments } from "@/features/tasks/components/task-comments";
 import { TaskAttachments } from "@/features/tasks/components/task-attachments";
@@ -212,9 +212,9 @@ export function EmployeeTasksPage() {
                 key={task.id} 
                 task={task} 
                 viewMode={viewMode}
-                onViewDetails={() => openTask(task.id)}
-                onStatusChange={(status) => handleStatusChange(task.id, status)}
-                pending={updateStatusMutation.isPending && updateStatusMutation.variables?.id === task.id}
+                onViewDetails={() => openTask(taskKey(task))}
+                onStatusChange={(status) => handleStatusChange(taskKey(task), status)}
+                pending={updateStatusMutation.isPending && updateStatusMutation.variables?.id === taskKey(task)}
               />
             ))}
           </div>
@@ -227,9 +227,13 @@ export function EmployeeTasksPage() {
             {selectedTaskId && (
               <TaskDetailDrawer
                 taskId={selectedTaskId}
-                fallback={tasks.find((t) => String(t.id) === selectedTaskId)}
+                fallback={tasks.find((t) => t.task_code === selectedTaskId || String(t.id) === selectedTaskId)}
                 onClose={() => openTask(null)}
-                onStatusChange={(status) => handleStatusChange(selectedTaskId, status)}
+                onStatusChange={(status) => {
+                  // ?task= may carry an old numeric id (notification links); status updates need the public ID.
+                  const t = tasks.find((x) => x.task_code === selectedTaskId || String(x.id) === selectedTaskId);
+                  handleStatusChange(t ? taskKey(t) : selectedTaskId, status);
+                }}
                 statusPending={updateStatusMutation.isPending}
               />
             )}
@@ -498,13 +502,13 @@ function TaskDetailDrawer({ taskId, fallback, onClose, onStatusChange, statusPen
           {/* Attachments — GET/POST /api/work-items/{id}/attachments/ */}
           <div className="space-y-3">
             <h5 className="text-[12px] font-semibold text-muted-foreground uppercase tracking-wider">Attachments</h5>
-            <TaskAttachments taskId={task.id} compact />
+            <TaskAttachments taskId={taskKey(task)} compact />
           </div>
 
           {/* Comments — GET/POST /api/work-items/{id}/comments/ */}
           <div className="space-y-4">
             <h5 className="text-[12px] font-semibold text-muted-foreground uppercase tracking-wider">Comments</h5>
-            <TaskComments taskId={task.id} compact />
+            <TaskComments taskId={taskKey(task)} compact />
           </div>
 
           {/* Action Footer */}

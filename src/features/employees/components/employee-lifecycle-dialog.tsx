@@ -12,9 +12,11 @@ import {
 import { cn } from "@/lib/utils";
 
 interface EmployeeLifecycleDialogProps {
-  /** "terminate" → DELETE /api/employees/{id}/ (soft). "reactivate" → PATCH status + PATCH user is_active. */
+  /** "terminate" → DELETE /api/employees/{code}/ (soft). "reactivate" → PATCH status + PATCH user is_active. */
   action: "terminate" | "reactivate";
   employeeName?: string;
+  /** False when no login was ever set up (employee login is a future phase); adjusts the copy. */
+  hasLogin?: boolean;
   open: boolean;
   pending: boolean;
   onConfirm: () => void;
@@ -28,6 +30,7 @@ interface EmployeeLifecycleDialogProps {
 export function EmployeeLifecycleDialog({
   action,
   employeeName,
+  hasLogin = true,
   open,
   pending,
   onConfirm,
@@ -42,9 +45,13 @@ export function EmployeeLifecycleDialog({
             {terminate ? `Terminate ${employeeName || "employee"}?` : `Reactivate ${employeeName || "employee"}?`}
           </AlertDialogTitle>
           <AlertDialogDescription>
-            {terminate
-              ? "The employee's status will be set to Terminated and their login account will be disabled, so they can no longer sign in. The employee record is kept and is not permanently deleted."
-              : "The employee's status will be set back to Active and their login account will be re-enabled, so they can sign in again with their existing password."}
+            {!hasLogin
+              ? terminate
+                ? "The employee's status will be set to Terminated. The employee record is kept and is not permanently deleted."
+                : "The employee's status will be set back to Active."
+              : terminate
+                ? "The employee's status will be set to Terminated and their login account will be disabled, so they can no longer sign in. The employee record is kept and is not permanently deleted."
+                : "The employee's status will be set back to Active and their login account will be re-enabled, so they can sign in again with their existing password."}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

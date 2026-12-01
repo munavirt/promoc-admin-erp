@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { formatDistanceToNow } from "date-fns";
-import { ArrowUpRight, Bell, CalendarDays, Check, CheckCheck, CircleCheck, ClipboardList, FolderKanban, Loader2, RefreshCcw, type LucideIcon } from "lucide-react";
+import { ArrowUpRight, Bell, AlarmClock, CalendarClock, CalendarDays, CalendarSync, CalendarX2, Check, CheckCheck, CircleCheck, ClipboardList, FolderKanban, Loader2, RefreshCcw, type LucideIcon } from "lucide-react";
 import { AppLayout } from "@/components/layout/app-layout";
 import { PageHeader } from "@/components/shared/page-header";
 import { Surface } from "@/components/shared/section";
@@ -12,7 +12,8 @@ import { IconTile, type Pastel } from "@/components/shared/icon-tile";
 import { BellIllustration } from "@/components/shared/illustrations";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { notificationTarget, type NotificationBackend } from "@/api/notifications.api";
+import { MEETING_TYPES_FILTER, notificationCategory, notificationTarget, type NotificationBackend, type NotificationListParams } from "@/api/notifications.api";
+import { PushToggle } from "../components/push-toggle";
 import { useStore } from "@/store";
 import { useMarkAllNotificationsRead, useMarkNotificationRead, useNotificationStats, useNotificationsPage } from "../hooks/use-notifications";
 
@@ -25,7 +26,12 @@ const TYPE_META: Record<string, { label: string; icon: LucideIcon; tone: Pastel;
   WORK_ITEM_COMPLETED: { label: "Task completed", icon: CircleCheck, tone: "mint", group: "tasks" },
   TASK_COMPLETED: { label: "Task completed", icon: CircleCheck, tone: "mint", group: "tasks" },
   PROJECT_UPDATED: { label: "Project update", icon: FolderKanban, tone: "sky", group: "projects" },
-  MEETING_CREATED: { label: "Meeting", icon: CalendarDays, tone: "butter", group: "meetings" },
+  MEETING_CREATED: { label: "Meeting scheduled", icon: CalendarDays, tone: "butter", group: "meetings" },
+  MEETING_UPDATED: { label: "Meeting rescheduled", icon: CalendarSync, tone: "butter", group: "meetings" },
+  MEETING_TODAY: { label: "Meeting today", icon: CalendarClock, tone: "butter", group: "meetings" },
+  MEETING_REMINDER: { label: "Meeting reminder", icon: AlarmClock, tone: "butter", group: "meetings" },
+  MEETING_CANCELLED: { label: "Meeting cancelled", icon: CalendarX2, tone: "rose", group: "meetings" },
+  INVOICE_OVERDUE: { label: "Finance · Invoice", icon: CalendarClock, tone: "blue", group: "invoices" },
   GENERAL: { label: "General", icon: Bell, tone: "rose", group: "general" },
 };
 
@@ -44,17 +50,33 @@ function dayBucket(iso: string): string {
 }
 
 type ReadFilter = "all" | "unread" | "read";
-/** Server filter `notification_type` is exact-match, so chips map to single backend types. */
+/** Chip value for every meeting notification type (sent as `notification_type__in`). */
+export const MEETINGS_FILTER = "MEETINGS";
+/** Server filter for a type chip: exact `notification_type`, or the meeting group. */
+export function typeFilterParams(type: string): Pick<NotificationListParams, "notification_type" | "notification_type__in"> {
+  if (type === MEETINGS_FILTER) return { notification_type__in: MEETING_TYPES_FILTER };
+  return { notification_type: type || undefined };
+}
+/** Chips map to single backend types, except Meetings (a group). */
 const TYPE_FILTERS = [
   { value: "", label: "Everything" },
   { value: "WORK_ITEM_ASSIGNED", label: "Task assigned" },
   { value: "WORK_ITEM_UPDATED", label: "Task updated" },
   { value: "WORK_ITEM_COMPLETED", label: "Task completed" },
   { value: "PROJECT_UPDATED", label: "Projects" },
-  { value: "MEETING_CREATED", label: "Meetings" },
+  { value: MEETINGS_FILTER, label: "Meetings" },
+  { value: "INVOICE_OVERDUE", label: "Invoices" },
   { value: "GENERAL", label: "General" },
 ];
-const GROUP_TO_TYPE: Record<string, string> = { tasks: "WORK_ITEM_ASSIGNED", projects: "PROJECT_UPDATED", meetings: "MEETING_CREATED", general: "GENERAL" };
+const GROUP_TO_TYPE: Record<string, string> = { tasks: "WORK_ITEM_ASSIGNED", projects: "PROJECT_UPDATED", meetings: MEETINGS_FILTER, invoices: "INVOICE_OVERDUE", general: "GENERAL" };
+
+/** "Open task" / "Open invoice" for the row link. */
+export function openLabel(referenceType: string | null | undefined): string {
+  const t = String(referenceType || "").toUpperCase();
+  if (t === "WORK_ITEM" || t === "TASK") return "Open task";
+  if (t === "INVOICE") return "Open invoice";
+  return `Open ${t.toLowerCase().replace("_", " ")}`.trim();
+}
 const PAGE_SIZE = 10;
 
 function NotificationRow({ n }: { n: NotificationBackend }) {
@@ -68,11 +90,11 @@ function NotificationRow({ n }: { n: NotificationBackend }) {
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
           <span className={cn("text-[13.5px] text-foreground", n.is_read ? "font-semibold" : "font-bold")}>{n.title}</span>
-          {String(n.priority).toUpperCase() === "HIGH" && <span className="rounded-full bg-rose px-2 py-px text-[10.5px] font-bold text-negative">High priority</span>}
+          {String(n.priority).toUpperCase() === "HIGH" && n.notification_type !== "INVOICE_OVERDUE" && <span className="rounded-full bg-rose px-2 py-px text-[10.5px] font-bold text-negative">High priority</span>}
         </div>
         <p className="mt-0.5 text-[12.5px] leading-relaxed text-muted-foreground">{n.message}</p>
         <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11.5px] font-medium text-subtle">
-          <span>{m.label}</span>
+          <span className={n.notification_type === "INVOICE_OVERDUE" ? "font-semibold text-primary/80" : undefined}>{notificationCategory(n) || m.label}</span>
           <span>{formatDistanceToNow(new Date(n.created_at), { addSuffix: true })}</span>
           {link && (
             <Link
@@ -80,7 +102,7 @@ function NotificationRow({ n }: { n: NotificationBackend }) {
               onClick={() => !n.is_read && markRead.mutate(n.id)}
               className="inline-flex items-center gap-0.5 font-semibold text-primary hover:underline"
             >
-              Open {String(n.reference_type).toUpperCase() === "WORK_ITEM" ? "task" : String(n.reference_type).toLowerCase().replace("_", " ")} <ArrowUpRight className="h-3 w-3" />
+              {openLabel(n.reference_type)} <ArrowUpRight className="h-3 w-3" />
             </Link>
           )}
         </div>
@@ -119,7 +141,7 @@ export function NotificationsPage() {
   const pageQuery = useNotificationsPage({
     page,
     is_read: filter === "all" ? undefined : filter === "read",
-    notification_type: type || undefined,
+    ...typeFilterParams(type),
   });
   const statsQuery = useNotificationStats();
   const notifications = pageQuery.data?.results ?? [];
@@ -149,7 +171,7 @@ export function NotificationsPage() {
 
   return (
     <AppLayout>
-      <PageHeader eyebrow="System" title="Notifications" description="Assignments, updates and completions from across the workspace.">
+      <PageHeader eyebrow="System" title="Notifications" description="Task assignments and overdue invoices from across the workspace.">
         <Button variant="outline" size="sm" className="gap-1.5" disabled={!unread || markAll.isPending} onClick={() => markAll.mutate()}>
           {markAll.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCheck className="h-4 w-4" />} Mark all as read
         </Button>
@@ -194,7 +216,7 @@ export function NotificationsPage() {
               compact
               illustration={<BellIllustration className="h-24 w-[120px]" />}
               title={filter === "unread" ? "You're all caught up" : "No notifications here"}
-              description={filter === "unread" ? "New assignments will appear here." : "Try a different filter."}
+              description={filter === "unread" ? "New assignments and overdue invoices will appear here." : "Try a different filter."}
             />
           ) : (
             <div className="space-y-5">
@@ -232,17 +254,21 @@ export function NotificationsPage() {
                 ["Tasks", "tasks", "bg-brand-soft"],
                 ["Projects", "projects", "bg-sky"],
                 ["Meetings", "meetings", "bg-butter"],
+                ["Invoices", "invoices", "bg-brand-soft"],
                 ["General", "general", "bg-rose"],
               ].map(([label, g, tone]) => (
-                <button key={g} type="button" onClick={() => { setType(GROUP_TO_TYPE[g]); setFilter("unread"); }} className={cn("rounded-[14px] px-3 py-2 text-left transition-transform hover:-translate-y-px", tone)}>
+                <button key={g} type="button" onClick={() => { setType(GROUP_TO_TYPE[g]); setFilter("unread"); }} className={cn("rounded-[14px] px-3 py-2 text-left transition-transform last:col-span-2 hover:-translate-y-px", tone)}>
                   <div className="figure text-[16px] font-extrabold text-foreground">{stats ? stats.unreadByGroup[g as keyof typeof stats.unreadByGroup] : "—"}</div>
                   <div className="text-[11px] font-semibold text-muted-foreground">{label}</div>
                 </button>
               ))}
             </div>
           </Surface>
+          <Surface className="p-4">
+            <PushToggle />
+          </Surface>
           <p className="px-1 text-[12px] leading-relaxed text-subtle">
-            Notifications are delivered in-app. The unread count refreshes every minute and when you return to this tab; push and real-time delivery aren't available. The backend currently only creates notifications when a task is created with an assignee.
+            The unread count refreshes every minute and when you return to this tab. Overdue invoices are checked once a day; each invoice notifies you once.
           </p>
         </aside>
       </div>

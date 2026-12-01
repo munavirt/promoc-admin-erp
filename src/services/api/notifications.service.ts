@@ -6,10 +6,14 @@
  *   GET   /notifications/unread-count/       → { unread_count }
  *   PATCH /notifications/{id}/mark-as-read/  → NotificationSerializer
  *   PATCH /notifications/mark-all-as-read/   → { message }
+ *   GET   /notifications/{id}/               → NotificationSerializer (push-click resolution)
+ *   GET   /notifications/push/config/        → { enabled, public_key }
+ *   POST  /notifications/push/subscriptions/ → register this browser (PushSubscription.toJSON())
+ *   POST  /notifications/push/subscriptions/unsubscribe/ { endpoint }
  * Not used: POST (would create notifications — never fabricated here), PATCH /{id}/ (generic edit),
  * DELETE /{id}/ (hard delete), GET /unread/ (unpaginated).
  */
-import type { NotificationBackend, NotificationListParams } from "@/api/notifications.api";
+import type { NotificationBackend, NotificationListParams, PushConfig, PushSubscriptionJSONBody } from "@/api/notifications.api";
 import { apiClient, cleanParams, isPaginated, type Paginated } from "@/infrastructure/apiClient";
 
 const BASE = "/notifications/";
@@ -38,5 +42,24 @@ export const notificationsService = {
   async markAllAsRead(): Promise<{ message: string }> {
     const { data } = await apiClient.patch<{ message: string }>(`${BASE}mark-all-as-read/`);
     return data;
+  },
+
+  async get(id: string | number, signal?: AbortSignal): Promise<NotificationBackend> {
+    const { data } = await apiClient.get<NotificationBackend>(`${BASE}${encodeURIComponent(String(id))}/`, { signal });
+    return data;
+  },
+
+  async pushConfig(signal?: AbortSignal): Promise<PushConfig> {
+    const { data } = await apiClient.get<PushConfig>(`${BASE}push/config/`, { signal });
+    return { enabled: Boolean(data?.enabled), public_key: String(data?.public_key || "") };
+  },
+
+  async subscribePush(body: PushSubscriptionJSONBody): Promise<unknown> {
+    const { data } = await apiClient.post(`${BASE}push/subscriptions/`, body);
+    return data;
+  },
+
+  async unsubscribePush(endpoint: string): Promise<void> {
+    await apiClient.post(`${BASE}push/subscriptions/unsubscribe/`, { endpoint });
   },
 };

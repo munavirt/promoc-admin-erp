@@ -1,7 +1,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
-  countNotifications, getNotificationCount, listNotifications, markAllAsRead, markAsRead,
+  countNotifications, getNotificationCount, listNotifications, markAllAsRead, markAsRead, MEETING_TYPES_FILTER,
   type NotificationListParams,
 } from "@/api/notifications.api";
 import { extractApiErrorMessage } from "@/infrastructure/apiClient";
@@ -9,8 +9,8 @@ import { extractApiErrorMessage } from "@/infrastructure/apiClient";
 /**
  * All keys live under ["notifications"] so a single invalidation refreshes the bell count,
  * the dropdown, the page, its stats and the employee portal.
- * There is no WebSocket/push support in the backend: the unread count is polled every 60 s
- * and refreshed on window focus.
+ * In-app delivery has no WebSocket: the unread count is polled every 60 s and refreshed on
+ * window focus. Browser (Web Push) delivery is separate: see ../lib/web-push.ts.
  */
 const POLL_MS = 60_000;
 
@@ -49,21 +49,22 @@ export const useNotificationStats = () =>
     queryKey: ["notifications", "stats"],
     queryFn: async ({ signal }) => {
       const unreadOf = (notification_type: string) => countNotifications({ is_read: false, notification_type }, signal);
-      const [all, unread, assigned, updated, completed, project, meeting, general] = await Promise.all([
+      const [all, unread, assigned, updated, completed, project, meeting, invoice, general] = await Promise.all([
         countNotifications({}, signal),
         getNotificationCount(signal),
         unreadOf("WORK_ITEM_ASSIGNED"),
         unreadOf("WORK_ITEM_UPDATED"),
         unreadOf("WORK_ITEM_COMPLETED"),
         unreadOf("PROJECT_UPDATED"),
-        unreadOf("MEETING_CREATED"),
+        countNotifications({ is_read: false, notification_type__in: MEETING_TYPES_FILTER }, signal),
+        unreadOf("INVOICE_OVERDUE"),
         unreadOf("GENERAL"),
       ]);
       return {
         all,
         unread,
         read: all - unread,
-        unreadByGroup: { tasks: assigned + updated + completed, projects: project, meetings: meeting, general },
+        unreadByGroup: { tasks: assigned + updated + completed, projects: project, meetings: meeting, invoices: invoice, general },
       };
     },
   });

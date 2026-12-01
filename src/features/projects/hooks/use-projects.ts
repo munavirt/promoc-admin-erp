@@ -1,7 +1,7 @@
-import { useQuery, useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useQuery, useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import {
-  getProjects, getProject, createProject, updateProject, archiveProject,
-  getProjectMembers, assignMember, removeMember, getProjectWorkItems,
+  getProjects, getProject, createProject, updateProject, archiveProject, restoreProject,
+  getProjectMembers, assignMember, removeMember, getProjectWorkItems, listProjectActivity,
   type CreateProjectPayload, type UpdateProjectPayload, type AssignMemberPayload,
 } from "@/api/projects.api";
 import { extractApiErrorMessage } from "@/infrastructure/apiClient";
@@ -12,14 +12,24 @@ import { toast } from "sonner";
  *   ["projects"]                    every visible project (dashboard, reports, pickers)
  *   ["projects", "list", params]    one server page
  *   ["projects", "stats"]           summary counts
- *   ["project", id]                 detail; ["project", id, "members"], ["project", id, "work-items"]
- * Project changes also affect client data: ["client", id, "projects"] and ["clients", "stats"] (Projects Running).
+ *   ["project", code]               detail (code = public project ID, PR-2026-0001)
+ *   ["project", code, "members"] / ["project", code, "work-items"] / ["project", code, "activity", page]
+ * Project changes also affect client data: ["client", id, "projects"] and ["clients", "stats"] (Projects Running),
+ * and employee profiles (["employee", …] project and activity tabs).
  */
-export function invalidateProjectData(queryClient: QueryClient, projectId?: string | number) {
+export const projectQueryKeys = {
+  detail: (code: string) => ["project", code] as const,
+  members: (code: string) => ["project", code, "members"] as const,
+  workItems: (code: string) => ["project", code, "work-items"] as const,
+  activity: (code: string, page: number) => ["project", code, "activity", page] as const,
+};
+
+export function invalidateProjectData(queryClient: QueryClient, code?: string | number) {
   queryClient.invalidateQueries({ queryKey: ["projects"] });
-  if (projectId !== undefined) queryClient.invalidateQueries({ queryKey: ["project", String(projectId)] });
+  if (code !== undefined) queryClient.invalidateQueries({ queryKey: ["project", String(code)] });
   queryClient.invalidateQueries({ queryKey: ["client"] });
   queryClient.invalidateQueries({ queryKey: ["clients", "stats"] });
+  queryClient.invalidateQueries({ queryKey: ["employee"] });
 }
 
 export const useProjects = () => {
@@ -29,11 +39,12 @@ export const useProjects = () => {
   });
 };
 
-export const useProject = (id?: string | number) => {
+/** Detail by public ID (or by numeric pk for old links — the page then redirects). */
+export const useProject = (code?: string | number) => {
   return useQuery({
-    queryKey: ["project", String(id)],
-    queryFn: ({ signal }) => getProject(id as string | number, signal),
-    enabled: id !== undefined && id !== "",
+    queryKey: projectQueryKeys.detail(String(code)),
+    queryFn: ({ signal }) => getProject(code as string | number, signal),
+    enabled: code !== undefined && code !== "",
   });
 };
 
@@ -42,14 +53,14 @@ export const useCreateProject = () => {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (data: CreateProjectPayload) => createProject(data),
-    onSuccess: (project) => invalidateProjectData(queryClient, project?.id),
+    onSuccess: (project) => invalidateProjectData(queryClient, project?.project_code),
   });
 };
 
 export const useUpdateProject = () => {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, data }: { id: string | number; data: UpdateProjectPayload }) => updateProject(id, data),
+    mutationFn: ({ id, data }: { id: string; data: UpdateProjectPayload }) => updateProject(id, data),
     onSuccess: (_data, variables) => invalidateProjectData(queryClient, variables.id),
   });
 };
@@ -58,7 +69,7 @@ export const useUpdateProject = () => {
 export const useArchiveProject = () => {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (id: string | number) => archiveProject(id),
+    mutationFn: (code: string) => archiveProject(code),
     onSuccess: (res, id) => {
       invalidateProjectData(queryClient, id);
       toast.success(res?.message || "Project archived successfully.");
@@ -71,19 +82,41 @@ export const useArchiveProject = () => {
 /** Legacy name. */
 export const useDeleteProject = useArchiveProject;
 
-export const useProjectMembers = (id?: string | number) => {
-  return useQuery({
-    queryKey: ["project", String(id), "members"],
-    queryFn: ({ signal }) => getProjectMembers(id as string | number, signal),
-    enabled: id !== undefined && id !== "",
+export const useRestoreProject = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (code: string) => restoreProject(code),
+    onSuccess: (_res, code) => {
+      invalidateProjectData(queryClient, code);
+      toast.success("Project restored.");
+    },
+    onError: (err) => {
+      toast.error(extractApiErrorMessage(err, "Failed to restore project.").message);
+    },
   });
 };
 
-export const useProjectWorkItems = (id?: string | number) => {
+export const useProjectMembers = (code?: string) => {
   return useQuery({
-    queryKey: ["project", String(id), "work-items"],
-    queryFn: ({ signal }) => getProjectWorkItems(id as string | number, signal),
-    enabled: id !== undefined && id !== "",
+    queryKey: projectQueryKeys.members(String(code)),
+    queryFn: ({ signal }) => getProjectMembers(code as string, signal),
+    enabled: !!code,
+  });
+};
+
+export const useProjectWorkItems = (code?: string) => {
+  return useQuery({
+    queryKey: projectQueryKeys.workItems(String(code)),
+    queryFn: ({ signal }) => getProjectWorkItems(code as string, signal),
+    enabled: !!code,
+  });
+};
+
+export const useProjectActivity = (code: string, page = 1) => {
+  return useQuery({
+    queryKey: projectQueryKeys.activity(code, page),
+    queryFn: ({ signal }) => listProjectActivity(code, page, signal),
+    placeholderData: keepPreviousData,
   });
 };
 
@@ -91,7 +124,7 @@ export const useProjectWorkItems = (id?: string | number) => {
 export const useAssignMember = () => {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ projectId, data }: { projectId: string | number; data: AssignMemberPayload }) =>
+    mutationFn: ({ projectId, data }: { projectId: string; data: AssignMemberPayload }) =>
       assignMember(projectId, data),
     onSettled: (_d, _e, variables) => invalidateProjectData(queryClient, variables.projectId),
   });
@@ -100,7 +133,7 @@ export const useAssignMember = () => {
 export const useRemoveMember = () => {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ projectId, memberId }: { projectId: string | number; memberId: string | number }) =>
+    mutationFn: ({ projectId, memberId }: { projectId: string; memberId: string | number }) =>
       removeMember(projectId, memberId),
     onSuccess: (_res, variables) => {
       invalidateProjectData(queryClient, variables.projectId);
